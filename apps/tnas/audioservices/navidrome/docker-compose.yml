@@ -26,10 +26,10 @@ services:
       # Authelia Reverse Proxy Authentication (Single Sign-On)
       # ------------------------------------------------------------------------
       # Trust the Remote-User header injected by Nginx Proxy Manager after Authelia 2FA
-      ND_REVERSEPROXYUSERHEADER: "Remote-User"
+      ND_EXTAUTH_USERHEADER: "Remote-User"
       # Only trust proxy headers coming from Docker's internal bridge subnets (RFC1918)
       # so no external client can spoof the Remote-User header.
-      ND_REVERSEPROXYWHITELIST: "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
+      ND_EXTAUTH_TRUSTEDSOURCES: "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
 
     volumes:
       # Bypasses host NAS filesystem folder permission blocks for the database core
