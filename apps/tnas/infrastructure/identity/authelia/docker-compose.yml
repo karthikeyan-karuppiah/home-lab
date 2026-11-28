@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
 
     # Load secrets (AUTHELIA_SESSION_SECRET, AUTHELIA_STORAGE_ENCRYPTION_KEY,
-    # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET , etc.) from your environment file.
+    # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET, etc.) from your environment file.
     env_file:
       - ./secrets.enc.env
 
@@ -43,10 +43,12 @@ services:
     volumes:
       - /Volume1/DockerAppsData/authelia/config:/config
 
-    # We put Authelia on the same Docker network as Nginx Proxy Manager
-    # so they can talk to each other using the container name "authelia".
+    # Authelia bridges two networks:
+    # - "proxy": Allows Nginx Proxy Manager to forward auth requests to Authelia.
+    # - "authelia-internal": Connects Authelia privately to its Redis session store.
     networks:
       - proxy
+      - authelia-internal
 
     environment:
       # Set your local timezone (important for logs and TOTP)
@@ -54,9 +56,11 @@ services:
       # Enable Go template parsing so {{ env "..." }} works in configuration.yml
       X_AUTHELIA_CONFIG_FILTERS: template
 
-    # Ensure Redis is started before Authelia tries to connect for sessions
+    # Wait until Redis passes its healthcheck and is ready to accept connections
+    # before starting Authelia. This prevents session connection errors on boot.
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
 
     # --------------------------------------------------------------------------
     # Healthcheck
@@ -87,8 +91,22 @@ services:
     volumes:
       - /Volume1/DockerAppsData/authelia/redis:/data
 
+    # Keep Redis isolated on the private backend network so other containers
+    # on the shared "proxy" network cannot reach the session database.
     networks:
-      - proxy
+      - authelia-internal
+
+    # --------------------------------------------------------------------------
+    # Healthcheck
+    # --------------------------------------------------------------------------
+    # Verifies Redis is responsive and finished loading data from disk
+    # before allowing Authelia to start.
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
 
 # ==============================================================================
 # Configs
@@ -118,16 +136,14 @@ configs:
 # ==============================================================================
 # Networks
 # ==============================================================================
-# We join the existing "proxy" network that is created by the
-# Nginx Proxy Manager stack.
-#
-# Because "external: true" is set, Docker Compose will NOT try to create
-# the network — it expects it to already exist (created by NPM).
-#
-# Combined with the healthcheck and restart policy above, this gives
-# reliable startup even if Authelia starts a few seconds before NPM.
-# ==============================================================================
 networks:
+  # External network created by the Nginx Proxy Manager stack.
+  # Docker Compose expects this network to already exist.
   proxy:
     external: true
     name: proxy
+
+  # Isolated internal network solely for Authelia <-> Redis communication.
+  # Setting "internal: true" blocks external routing and isolates session data.
+  authelia-internal:
+    internal: true
