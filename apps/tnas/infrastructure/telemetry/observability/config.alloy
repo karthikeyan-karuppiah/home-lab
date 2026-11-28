@@ -1,0 +1,30 @@
+// Discover all running Docker containers on the TNAS host
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// Extract the clean container name (strip leading slash) into a "container" label
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+// Stream Docker stdout/stderr logs and forward them to Loki
+loki.source.docker "default" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  labels     = {"host" = "tnas"}
+  forward_to = [loki.write.local.receiver]
+}
+
+// Push collected logs to the Loki container on the shared Compose network
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

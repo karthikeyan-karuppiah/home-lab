@@ -1,5 +1,3 @@
-version: "3.8"
-
 # ==============================================================================
 # Nginx Proxy Manager
 # Location: apps/tnas/infrastructure/network/nginx/docker-compose.yml
@@ -30,6 +28,13 @@ services:
       # HTTPS
       - "8443:443"
 
+    # Inject Git-tracked global HTTP config for JSON + $request_id access logging.
+    # Docker mounts this file on top of /data/nginx/custom/http_top.conf without
+    # modifying your existing proxy hosts or SSL certificates in /data.
+    configs:
+      - source: npm_http_top
+        target: /data/nginx/custom/http_top.conf
+
     volumes:
       # Persistent data (proxy hosts, certificates, settings)
       - /Volume1/DockerAppsData/nginx-proxy/data:/data
@@ -44,6 +49,10 @@ services:
     # with Authelia using the container name "authelia".
     networks:
       - proxy
+
+configs:
+  npm_http_top:
+    file: ./config/http_top.conf
 
 # ==============================================================================
 # Networks

@@ -20,6 +20,7 @@ services:
     environment:
       # Standard Navidrome application environment parameters
       ND_LOGLEVEL: info
+      ND_LOGFORMAT: json
       ND_SCANSCHEDULE: "@every 1h"
 
       # ------------------------------------------------------------------------

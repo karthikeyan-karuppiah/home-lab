@@ -1,0 +1,160 @@
+# ==============================================================================
+# Blocky DNS - Service Level Objective (SLO) Recording & Alerting Rules
+# ==============================================================================
+#
+# HOW THIS WORKS (GOOGLE SRE METHODOLOGY):
+# Instead of alerting on "causes" (like high CPU or a single failed upstream
+# lookup), we alert on "symptoms" that directly impact devices on your network:
+#   1. Availability SLI: Are DNS queries succeeding? (Target SLO: 99.9% / 30 days)
+#   2. Latency SLI:      Are DNS queries fast?       (Target SLO: 99.0% < 100ms)
+#
+# WHAT IS AN ERROR BUDGET & BURN RATE?
+# - A 99.9% 30-day SLO allows 0.1% (0.001) of all queries to fail (~43 mins/month).
+# - A "1x burn rate" means you will exhaust 100% of your monthly error budget in
+#   exactly 30 days.
+# - A "14.4x burn rate" means you are failing 14.4x faster than allowed (1.44%
+#   error rate), which will wipe out 2% of your entire monthly budget in just
+#   1 hour—requiring immediate attention.
+# ==============================================================================
+
+groups:
+  # ============================================================================
+  # GROUP 1: RECORDING RULES (Pre-computed SLIs)
+  # ============================================================================
+  # Why use recording rules?
+  # Recording rules pre-calculate complex math every 30 seconds and save the
+  # result as a new, lightweight metric (e.g., `blocky:dns_errors:ratio_rate5m`).
+  # This makes Grafana dashboards load instantly and keeps alert rules clean.
+  - name: blocky_sli_recordings
+    interval: 30s
+    rules:
+      # ------------------------------------------------------------------------
+      # 1. Total DNS Query Throughput (Queries Per Second)
+      # ------------------------------------------------------------------------
+      # Measures overall DNS traffic volume over a 5-minute sliding window.
+      - record: blocky:dns_requests:rate5m
+        expr: sum(rate(blocky_query_total[5m]))
+
+      # ------------------------------------------------------------------------
+      # 2. DNS Availability Error Ratio (5-minute window)
+      # ------------------------------------------------------------------------
+      # What counts as a "good" vs. "bad" DNS response?
+      # - NOERROR:  Domain resolved (or blocked cleanly by Blocky) -> GOOD
+      # - NXDOMAIN: Domain legitimately does not exist on the internet -> GOOD
+      # - SERVFAIL / REFUSED / other: Upstream failure or Blocky crash -> BAD
+      #
+      # Why `clamp_min(..., 0.001)`?
+      # Late at night when nobody is browsing, DNS traffic can drop to 0 QPS.
+      # Dividing 0 by 0 in Prometheus produces `NaN` (Not a Number), which breaks
+      # alerts. `clamp_min` sets a floor of 0.001 so the math never divides by zero.
+      - record: blocky:dns_errors:ratio_rate5m
+        expr: |
+          sum(rate(blocky_response_total{response_code!~"NOERROR|NXDOMAIN"}[5m]))
+          /
+          clamp_min(sum(rate(blocky_response_total[5m])), 0.001)
+
+      # ------------------------------------------------------------------------
+      # 3. DNS Availability Error Ratio (1-hour window)
+      # ------------------------------------------------------------------------
+      # Identical to the metric above, but smoothed over 1 hour.
+      # Used together with the 5m window below to prevent false-positive pages
+      # from brief 30-second ISP hiccups.
+      - record: blocky:dns_errors:ratio_rate1h
+        expr: |
+          sum(rate(blocky_response_total{response_code!~"NOERROR|NXDOMAIN"}[1h]))
+          /
+          clamp_min(sum(rate(blocky_response_total[1h])), 0.001)
+
+      # ------------------------------------------------------------------------
+      # 4. DNS Latency "Slow Query" Ratio (5-minute window)
+      # ------------------------------------------------------------------------
+      # Blocky tracks query speeds in histogram buckets (`le="0.1"` = <= 100ms).
+      # Calculation: 1 - (Fast Queries <= 100ms / Total Queries) = Ratio of Slow Queries.
+      # Example: If 98% of queries finish under 100ms, this metric equals 0.02 (2%).
+      - record: blocky:dns_slow_queries:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(blocky_request_duration_seconds_bucket{le="0.1"}[5m]))
+            /
+            clamp_min(sum(rate(blocky_request_duration_seconds_count[5m])), 0.001)
+          )
+
+  # ============================================================================
+  # GROUP 2: ALERTING RULES (Multi-Window Burn Rate & Integrity)
+  # ============================================================================
+  - name: blocky_slo_alerts
+    rules:
+      # ------------------------------------------------------------------------
+      # ALERT 1: Hard Outage (Exporter / Container Unreachable)
+      # ------------------------------------------------------------------------
+      # `up == 0` is built into Prometheus: it turns 0 the moment Blocky's
+      # `/metrics` endpoint stops responding (e.g., container crashed or hung).
+      # `for: 2m` ignores brief container restarts during Doco-CD deployments.
+      - alert: BlockyTargetDown
+        expr: up{job="blocky"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Blocky DNS exporter is unreachable"
+          description: "Prometheus cannot scrape Blocky on {{ $labels.instance }} for 2 minutes. Network-wide DNS resolution may be down."
+
+      # ------------------------------------------------------------------------
+      # ALERT 2: Availability SLO Fast Burn (Google SRE Multi-Window Alert)
+      # ------------------------------------------------------------------------
+      # Math breakdown:
+      # - SLO Target = 99.9% -> Error Budget = 0.001 (0.1%)
+      # - 14.4x Burn Rate Threshold = 14.4 * 0.001 = 0.0144 (1.44% error rate)
+      #
+      # Why check BOTH `1h` AND `5m` windows?
+      # - Requiring `1h > 1.44%` ensures a single 10-second upstream blip doesn't
+      #   wake you up.
+      # - Requiring `5m > 1.44%` ensures the alert resolves quickly (within ~5m)
+      #   once you fix the issue, rather than staying stuck firing for an hour.
+      - alert: BlockyAvailabilityErrorBudgetFastBurn
+        expr: |
+          blocky:dns_errors:ratio_rate1h > (14.4 * 0.001)
+          and
+          blocky:dns_errors:ratio_rate5m > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Blocky DNS burning 30-day error budget at 14.4x rate"
+          description: "DNS error rate is {{ $value | humanizePercentage }} across both 5m and 1h windows (SLO target: 99.9%). Check upstream DoH/DoT resolvers."
+
+      # ------------------------------------------------------------------------
+      # ALERT 3: Latency SLO Degradation (Warning)
+      # ------------------------------------------------------------------------
+      # Math breakdown:
+      # - Latency SLO Target = 99.0% under 100ms -> Error Budget = 0.01 (1.0%)
+      # - 5x Burn Rate Threshold = 5 * 0.01 = 0.05 (5% of queries > 100ms)
+      # - Fires only if sustained for 10 minutes (`for: 10m`), indicating a
+      #   degraded upstream DNS provider or saturated NAS network interface.
+      - alert: BlockyLatencySLOBreach
+        expr: blocky:dns_slow_queries:ratio_rate5m > (5 * 0.01)
+        for: 10m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "Blocky DNS latency exceeding 100ms SLO budget"
+          description: "{{ $value | humanizePercentage }} of DNS queries took >100ms over the last 10m. Check upstream resolver latency or NAS network congestion."
+
+      # ------------------------------------------------------------------------
+      # ALERT 4: Blocklist Supply-Chain / Refresh Failure (Warning)
+      # ------------------------------------------------------------------------
+      # Blocky periodically downloads external ad/malware blocklists. If an
+      # upstream list URL goes 404 or times out, Blocky keeps serving cached lists
+      # (so DNS stays up), but your ad/malware protection becomes stale.
+      - alert: BlockyBlocklistSyncFailed
+        expr: increase(blocky_failed_download_total[1h]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          slo: integrity
+        annotations:
+          summary: "Blocky failed to download an upstream blocklist"
+          description: "Blocky recorded {{ $value }} failed blocklist download(s) in the last hour. Check upstream list URLs in Blocky config.yml."

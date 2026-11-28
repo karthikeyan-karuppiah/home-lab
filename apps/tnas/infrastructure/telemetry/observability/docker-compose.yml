@@ -1,11 +1,9 @@
-version: "3.8"
-
 services:
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus
     restart: unless-stopped
-    user: "0:0"  # <--- CRUCIAL! Overrides container permissions to solve the host folder block
+    user: "0:0"  # Overrides container permissions to solve the TNAS host folder block
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - /Volume1/DockerAppsData/prometheus/data:/prometheus
@@ -19,10 +17,56 @@ services:
     image: grafana/grafana-oss:latest
     container_name: grafana
     restart: unless-stopped
-    user: "0:0"  # (Keeps Grafana working cleanly too!)
+    # Keeps Grafana working cleanly with /Volume1 permissions
+    user: "0:0"
     ports:
       - "3000:3000"
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
     env_file:
-      - docker-compose.enc.env # Doco-CD decrypts this and injects the keys directly
+    # Doco-CD decrypts this and injects the keys directly
+      - docker-compose.enc.env
+    depends_on:
+      - prometheus
+      - loki
+
+  # --------------------------------------------------------------------------
+  # Loki - Log Aggregation Engine
+  # --------------------------------------------------------------------------
+  loki:
+    image: grafana/loki:3.3.2
+    container_name: loki
+    restart: unless-stopped
+    # Required on TNAS to write chunks/index to /Volume1/DockerAppsData
+    user: "0:0"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - /Volume1/DockerAppsData/loki:/loki
+
+  # --------------------------------------------------------------------------
+  # Grafana Alloy - Docker Container Log Collector
+  # --------------------------------------------------------------------------
+  alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: alloy
+    restart: unless-stopped
+    # Required to read /var/run/docker.sock and container log files
+    user: "0:0"
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    configs:
+      - source: alloy_config
+        target: /etc/alloy/config.alloy
+    volumes:
+      # Read-only mounts to discover containers and stream stdout/stderr logs
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - loki
+
+configs:
+  alloy_config:
+    file: ./config.alloy
