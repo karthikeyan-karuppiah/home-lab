@@ -1,13 +1,9 @@
 services:
   navidrome:
     container_name: navidrome
-    # CL-0019: Pinned to exact stable version 0.64.2 along with its immutable container digest checksum
-    #image: deluan/navidrome:0.64.2@sha256:4d70b79e8e2e28a55edab51b72a8c88af49487d0e4f002862a8c8d4cf64e5fa4
+    # CL-0019: Pinned to exact stable version 0.64.2
     image: deluan/navidrome:0.64.2
     restart: unless-stopped
-
-    # CL-0018: Drop host-root privileges by running under an unprivileged user space matching /Volume1/DockerAppsData/navidrome/data
-    #user: "1000:1000"
 
     # CL-0007: Deny container root filesystem mutations to block malware persistence vectors
     read_only: true
@@ -16,20 +12,29 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    ports:
-      # CL-0005: Bind port to localhost only; routes traffic securely via Nginx Proxy Manager [5a]
-      #- "127.0.0.1:4533:4533"
-      - "4533:4533"
+    # CL-0005: No host ports exposed. All traffic must pass through Nginx Proxy Manager
+    # and Authelia on the shared "proxy" network so auth cannot be bypassed directly.
+    networks:
+      - proxy
 
     environment:
       # Standard Navidrome application environment parameters
       ND_LOGLEVEL: info
       ND_SCANSCHEDULE: "@every 1h"
 
+      # ------------------------------------------------------------------------
+      # Authelia Reverse Proxy Authentication (Single Sign-On)
+      # ------------------------------------------------------------------------
+      # Trust the Remote-User header injected by Nginx Proxy Manager after Authelia 2FA
+      ND_REVERSEPROXYUSERHEADER: "Remote-User"
+      # Only trust proxy headers coming from Docker's internal bridge subnets (RFC1918)
+      # so no external client can spoof the Remote-User header.
+      ND_REVERSEPROXYWHITELIST: "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
+
     volumes:
-      # Bypasses host NAS filesystem folder permission blocks for the database core using an unprivileged host directory (chown 1000:1000)
+      # Bypasses host NAS filesystem folder permission blocks for the database core
       - /Volume1/DockerAppsData/navidrome/data:/data
-      # Your shared music assets collection can remain a direct local host bind mount because it is flagged Read-Only (:ro)
+      # Shared music assets collection mounted Read-Only (:ro)
       - /Volume1/homes/carthy_k/songs:/music:ro
 
     tmpfs:
@@ -43,3 +48,8 @@ services:
     # CL-0026: Enforce hardware resource ceilings to safeguard the host NAS
     cpus: 0.50
     mem_limit: 512m
+
+networks:
+  proxy:
+    external: true
+    name: proxy
