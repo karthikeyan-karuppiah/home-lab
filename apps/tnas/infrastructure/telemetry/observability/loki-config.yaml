@@ -1,0 +1,65 @@
+# ==============================================================================
+# Grafana Loki Configuration
+# Location: apps/tnas/observability/monitoring/loki-config.yaml
+# ==============================================================================
+# Configures Loki for single-node home-lab log aggregation with an automatic
+# 12-hour rolling retention policy. Combined with a tmpfs mount in Docker
+# Compose, logs are kept purely in RAM for live request tracing without
+# wearing down or filling up NAS hard drives.
+# ==============================================================================
+
+# Disable multi-tenant authentication since Loki is only reachable internally
+# by Grafana and Alloy on the private Docker Compose bridge network.
+auth_enabled: false
+
+server:
+  # Internal HTTP API port used by Grafana (queries) and Alloy (log ingestion)
+  http_listen_port: 3100
+
+common:
+  # Root path inside the container (backed by a 256MB tmpfs RAM mount)
+  path_prefix: /loki
+
+  storage:
+    filesystem:
+      # Compressed log chunks and TSDB index files live in memory
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+  # Single-node home-lab setup (no clustering or replication needed)
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    # Modern TSDB v13 schema required for Loki 3.x compactor retention support
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+# ------------------------------------------------------------------------------
+# Log Retention & Compactor
+# ------------------------------------------------------------------------------
+# Loki's compactor periodically merges index tables and purges expired log
+# chunks that exceed the 12-hour retention window defined below.
+compactor:
+  working_directory: /loki/compactor
+  # Run compaction and check for expired logs every 10 minutes
+  compaction_interval: 10m
+  retention_enabled: true
+  # Wait 1 hour after marking chunks expired before physically deleting them
+  retention_delete_delay: 1h
+  delete_request_store: filesystem
+
+limits_config:
+  # Automatically expire and delete all log entries older than 12 hours
+  retention_period: 12h
+  # Reject incoming log entries older than 12 hours to align with retention
+  reject_old_samples: true
+  reject_old_samples_max_age: 12h

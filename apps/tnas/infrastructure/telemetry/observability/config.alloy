@@ -1,9 +1,27 @@
-// Discover all running Docker containers on the TNAS host
+// =============================================================================
+// Grafana Alloy Configuration
+// Location: apps/tnas/observability/monitoring/config.alloy
+// =============================================================================
+// Discovers all running Docker containers on the TerraMaster NAS via the
+// read-only Docker socket, attaches clean container name labels, filters out
+// historical logs older than 12 hours, and ships live streams to Loki.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1. Container Discovery
+// -----------------------------------------------------------------------------
+// Queries the host Docker daemon over the read-only Unix socket to find all
+// active containers automatically without hardcoding container IDs.
 discovery.docker "containers" {
   host = "unix:///var/run/docker.sock"
 }
 
-// Extract the clean container name (strip leading slash) into a "container" label
+// -----------------------------------------------------------------------------
+// 2. Label Extraction
+// -----------------------------------------------------------------------------
+// Docker exposes container names with a leading slash (e.g. "/authelia").
+// This rule strips the leading "/" and saves the clean name under the
+// "container" label so you can query {container="authelia"} in Grafana.
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
@@ -14,15 +32,35 @@ discovery.relabel "containers" {
   }
 }
 
-// Stream Docker stdout/stderr logs and forward them to Loki
+// -----------------------------------------------------------------------------
+// 3. Log Collection
+// -----------------------------------------------------------------------------
+// Reads container stdout/stderr streams from /var/lib/docker/containers,
+// attaches a static "host=tnas" label, and passes entries to the drop filter.
 loki.source.docker "default" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   labels     = {"host" = "tnas"}
+  forward_to = [loki.process.drop_old.receiver]
+}
+
+// -----------------------------------------------------------------------------
+// 4. Pre-Send Age Filter
+// -----------------------------------------------------------------------------
+// Drops historical container logs older than 12 hours on startup so Alloy
+// never triggers HTTP 400 "timestamp too old" rejections from Loki.
+loki.process "drop_old" {
+  stage.drop {
+    older_than = "12h"
+  }
   forward_to = [loki.write.local.receiver]
 }
 
-// Push collected logs to the Loki container on the shared Compose network
+// -----------------------------------------------------------------------------
+// 5. Loki Push Endpoint
+// -----------------------------------------------------------------------------
+// Sends filtered live log batches to the Loki container over the internal
+// Docker Compose network.
 loki.write "local" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"

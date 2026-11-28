@@ -1,47 +1,82 @@
+# ==============================================================================
+# Observability & SRE Stack (Prometheus + Grafana + Loki + Alloy)
+# Location: apps/tnas/observability/monitoring/docker-compose.yml
+# ==============================================================================
+# Provides unified metrics and ephemeral log aggregation for the TNAS cluster.
+# Logs are retained for 12 hours in RAM (tmpfs) to support end-to-end
+# X-Request-ID tracing across NPM, Authelia, and Navidrome without disk bloat.
+# ==============================================================================
+
 services:
+
+  # --------------------------------------------------------------------------
+  # Prometheus - Time-Series Metrics Engine
+  # --------------------------------------------------------------------------
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus
     restart: unless-stopped
-    user: "0:0"  # Overrides container permissions to solve the TNAS host folder block
+
+    # Overrides container UID/GID to solve TerraMaster /Volume1 folder permission blocks
+    user: "0:0"
+
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - /Volume1/DockerAppsData/prometheus/data:/prometheus
+
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
+
     ports:
       - "9090:9090"
 
+  # --------------------------------------------------------------------------
+  # Grafana - Unified Metrics & Log Visualization UI
+  # --------------------------------------------------------------------------
   grafana:
     image: grafana/grafana-oss:latest
     container_name: grafana
     restart: unless-stopped
-    # Keeps Grafana working cleanly with /Volume1 permissions
+
+    # Keeps Grafana working cleanly with /Volume1 host directory permissions
     user: "0:0"
+
     ports:
       - "3000:3000"
+
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
+
+    # Doco-CD decrypts SOPS secrets and injects admin credentials at runtime
     env_file:
-    # Doco-CD decrypts this and injects the keys directly
       - docker-compose.enc.env
+
+    # Ensure metrics and log backends are initialized before Grafana starts
     depends_on:
       - prometheus
       - loki
 
   # --------------------------------------------------------------------------
-  # Loki - Log Aggregation Engine
+  # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
   # --------------------------------------------------------------------------
   loki:
     image: grafana/loki:3.3.2
     container_name: loki
     restart: unless-stopped
-    # Required on TNAS to write chunks/index to /Volume1/DockerAppsData
     user: "0:0"
-    command: -config.file=/etc/loki/local-config.yaml
-    volumes:
-      - /Volume1/DockerAppsData/loki:/loki
+
+    # Load custom 12-hour retention policy mounted via Docker Compose configs
+    command: -config.file=/etc/loki/loki-config.yaml
+
+    configs:
+      - source: loki_config
+        target: /etc/loki/loki-config.yaml
+
+    # Store the 12-hour rolling log window in RAM (tmpfs) so zero logs are
+    # written to NAS hard drives and everything resets cleanly on reboot.
+    tmpfs:
+      - /loki:size=256M
 
   # --------------------------------------------------------------------------
   # Grafana Alloy - Docker Container Log Collector
@@ -50,23 +85,37 @@ services:
     image: grafana/alloy:v1.5.1
     container_name: alloy
     restart: unless-stopped
-    # Required to read /var/run/docker.sock and container log files
+
+    # Required to read the host Docker socket and /var/lib/docker/containers
     user: "0:0"
+
     command:
       - run
       - --server.http.listen-addr=0.0.0.0:12345
       - --storage.path=/var/lib/alloy/data
       - /etc/alloy/config.alloy
+
     configs:
       - source: alloy_config
         target: /etc/alloy/config.alloy
+
     volumes:
-      # Read-only mounts to discover containers and stream stdout/stderr logs
+      # Read-only access to Docker daemon metadata and container JSON log files
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+
+    # Wait for Loki to start before shipping container log streams
     depends_on:
       - loki
 
+# ==============================================================================
+# Configs
+# ==============================================================================
+# Inject Git-tracked Loki and Alloy configurations directly from the doco-cd
+# checkout so updates pushed to Git automatically reconcile on the NAS.
+# ==============================================================================
 configs:
+  loki_config:
+    file: ./loki-config.yaml
   alloy_config:
     file: ./config.alloy
