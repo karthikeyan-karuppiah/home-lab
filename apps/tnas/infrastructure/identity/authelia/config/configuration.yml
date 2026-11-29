@@ -23,7 +23,7 @@ server:
 log:
   # Possible values: trace, debug, info, warn, error
   # "info" is good for normal use. Change to "debug" when troubleshooting.
-  level: 'info'
+  level: 'debug'
   format: 'json'
 # --------------------------------------------------------------------------
 # TOTP (Authenticator App) Settings
