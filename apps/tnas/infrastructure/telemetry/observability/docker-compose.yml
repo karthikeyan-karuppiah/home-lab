@@ -79,14 +79,14 @@ services:
       - /loki:size=256M
 
   # --------------------------------------------------------------------------
-  # Grafana Alloy - Docker Container Log Collector
+  # Grafana Alloy - Docker Container & NPM Trace Log Collector
   # --------------------------------------------------------------------------
   alloy:
     image: grafana/alloy:v1.5.1
     container_name: alloy
     restart: unless-stopped
 
-    # Required to read the host Docker socket and /var/lib/docker/containers
+    # Required to read the host Docker socket, container logs, and NPM trace logs
     user: "0:0"
 
     command:
@@ -103,6 +103,8 @@ services:
       # Read-only access to Docker daemon metadata and container JSON log files
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # Read-only mount for Nginx Proxy Manager's JSON trace_access.log
+      - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
 
     # Wait for Loki to start before shipping container log streams
     depends_on:

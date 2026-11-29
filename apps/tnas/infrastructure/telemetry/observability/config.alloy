@@ -3,8 +3,8 @@
 // Location: apps/tnas/observability/monitoring/config.alloy
 // =============================================================================
 // Discovers all running Docker containers on the TerraMaster NAS via the
-// read-only Docker socket, attaches clean container name labels, filters out
-// historical logs older than 12 hours, and ships live streams to Loki.
+// read-only Docker socket, tails Nginx Proxy Manager's JSON trace access log,
+// filters out entries older than 12 hours, and ships live streams to Loki.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -33,7 +33,7 @@ discovery.relabel "containers" {
 }
 
 // -----------------------------------------------------------------------------
-// 3. Log Collection
+// 3. Docker Container Log Collection
 // -----------------------------------------------------------------------------
 // Reads container stdout/stderr streams from /var/lib/docker/containers,
 // attaches a static "host=tnas" label, and passes entries to the drop filter.
@@ -45,9 +45,27 @@ loki.source.docker "default" {
 }
 
 // -----------------------------------------------------------------------------
-// 4. Pre-Send Age Filter
+// 4. Nginx Proxy Manager JSON Trace Log Collection
 // -----------------------------------------------------------------------------
-// Drops historical container logs older than 12 hours on startup so Alloy
+// Tails NPM's custom JSON trace_access.log file so edge request_id entries
+// appear in Loki alongside Navidrome's backend stream logs.
+local.file_match "npm_trace" {
+  path_targets = [{
+    "__path__"  = "/var/log/npm/trace_access.log",
+    "container" = "nginx-proxy-manager",
+    "host"      = "tnas",
+  }]
+}
+
+loki.source.file "npm_trace" {
+  targets    = local.file_match.npm_trace.targets
+  forward_to = [loki.process.drop_old.receiver]
+}
+
+// -----------------------------------------------------------------------------
+// 5. Pre-Send Age Filter
+// -----------------------------------------------------------------------------
+// Drops historical log entries older than 12 hours on startup so Alloy
 // never triggers HTTP 400 "timestamp too old" rejections from Loki.
 loki.process "drop_old" {
   stage.drop {
@@ -57,7 +75,7 @@ loki.process "drop_old" {
 }
 
 // -----------------------------------------------------------------------------
-// 5. Loki Push Endpoint
+// 6. Loki Push Endpoint
 // -----------------------------------------------------------------------------
 // Sends filtered live log batches to the Loki container over the internal
 // Docker Compose network.
