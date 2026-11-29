@@ -20,6 +20,20 @@ services:
     # Overrides container UID/GID to solve TerraMaster /Volume1 folder permission blocks
     user: "0:0"
 
+    # CL-0007: Protect container root filesystem against unauthorized runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation via setuid/setgid binaries
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities (none required for metrics scraping)
+    cap_drop:
+      - ALL
+
+    tmpfs:
+      - /tmp
+
     # Keep 'default' for internal monitoring targets and attach 'proxy' so
     # Prometheus can scrape blocky:4000 and serve NPM without host ports.
     networks:
@@ -27,12 +41,19 @@ services:
       - proxy
 
     volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - /Volume1/DockerAppsData/prometheus/data:/prometheus
 
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Prevent TSDB compaction spikes from starving host NAS resources
+          cpus: '0.50'
+          memory: 512M
 
   # --------------------------------------------------------------------------
   # Grafana - Unified Metrics & Log Visualization UI
@@ -44,6 +65,21 @@ services:
 
     # Keeps Grafana working cleanly with /Volume1 host directory permissions
     user: "0:0"
+
+    # CL-0007: Protect container root filesystem; persistent state lives in /var/lib/grafana
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    tmpfs:
+      - /tmp
+      - /run
 
     # Keep 'default' to reach Prometheus & Loki; attach 'proxy' for NPM ingress
     networks:
@@ -62,6 +98,13 @@ services:
       - prometheus
       - loki
 
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Cap CPU/RAM usage during dashboard queries and rendering
+          cpus: '0.50'
+          memory: 512M
+
   # --------------------------------------------------------------------------
   # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
   # --------------------------------------------------------------------------
@@ -70,6 +113,17 @@ services:
     container_name: loki
     restart: unless-stopped
     user: "0:0"
+
+    # CL-0007: Protect container root filesystem
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
 
     # Load custom 12-hour retention policy mounted via Docker Compose configs
     command: -config.file=/etc/loki/loki-config.yaml
@@ -81,7 +135,15 @@ services:
     # Store the 12-hour rolling log window in RAM (tmpfs) so zero logs are
     # written to NAS hard drives and everything resets cleanly on reboot.
     tmpfs:
+      - /tmp
       - /loki:size=256M
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Sized to accommodate the 256M tmpfs log buffer plus ingestion overhead
+          cpus: '0.50'
+          memory: 512M
 
   # --------------------------------------------------------------------------
   # Grafana Alloy - Docker Container & NPM Trace Log Collector
@@ -93,6 +155,22 @@ services:
 
     # Required to read the host Docker socket, container logs, and NPM trace logs
     user: "0:0"
+
+    # CL-0007: Protect container root filesystem
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    # Ephemeral scratch and WAL position storage required by --storage.path
+    tmpfs:
+      - /tmp
+      - /var/lib/alloy/data
 
     command:
       - run
@@ -114,6 +192,13 @@ services:
     # Wait for Loki to start before shipping container log streams
     depends_on:
       - loki
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Lightweight log tailing ceiling
+          cpus: '0.25'
+          memory: 256M
 
 # ==============================================================================
 # Networks
