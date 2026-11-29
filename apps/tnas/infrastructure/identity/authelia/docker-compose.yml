@@ -26,7 +26,7 @@ services:
     restart: unless-stopped
 
     # Run explicitly as 0:0 to match TerraMaster /Volume1 folder permissions.
-    user: "0:0"
+    user: "1000:1000"
 
     # Bypass entrypoint.sh (which calls chown & su-exec) and invoke the Go binary
     # directly so read_only: true and cap_drop: [ALL] work without extra capabilities.

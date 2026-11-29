@@ -43,7 +43,7 @@ log:
   # Structured JSON format allows Grafana Alloy & Loki to parse fields cleanly
   format: 'json'
   # Always emit logs to container stdout so Docker & Alloy capture every event
-  keep_stdout: true
+  # keep_stdout: true
 
 # --------------------------------------------------------------------------
 # TOTP (Time-Based One-Time Password / Authenticator App)
