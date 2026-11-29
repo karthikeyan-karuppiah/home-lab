@@ -1,149 +1,158 @@
 # ==============================================================================
-# Authelia Main Configuration
-# File: config/configuration.yml
+# Authelia Main Configuration (v4.39+)
+# File: apps/tnas/infrastructure/identity/authelia/config/configuration.yml
 # ==============================================================================
-# This is the brain of Authelia.
-# Almost every security decision is controlled from this file.
+# Controls authentication, 2FA (TOTP/WebAuthn), session lifetimes, and
+# zero-trust access control rules for all *.home.lab services.
 #
-# Secrets (session secret, storage encryption key, JWT secret, password hash)
-# are loaded from environment variables via secrets.enc.env
+# Secrets Management:
+#   - AUTHELIA_SESSION_SECRET, AUTHELIA_STORAGE_ENCRYPTION_KEY, and
+#     AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET are injected at
+#     runtime from SOPS-decrypted secrets.enc.env via Doco-CD.
+#   - Go templating ({{ env "..." }}) requires --config.experimental.filters=template.
 # ==============================================================================
 
 # --------------------------------------------------------------------------
-# Server Settings
+# Global Certificates Cache (Read-Only RootFS Compatibility)
+# --------------------------------------------------------------------------
+# Points Authelia's runtime CA/certificate bundle directory to /tmp/certs so
+# startup checks succeed when the container runs with `read_only: true`.
+certificates_directory: '/tmp/certs'
+
+# --------------------------------------------------------------------------
+# Server Settings & Authz Endpoints
 # --------------------------------------------------------------------------
 server:
-  # Authelia listens only inside the Docker network on port 9091.
-  # We never expose this port to the host or the internet.
+  # Listen exclusively inside the Docker `proxy` network on port 9091.
+  # Never published to the NAS host; all traffic enters via Nginx Proxy Manager.
   address: 'tcp://:9091'
 
-# --------------------------------------------------------------------------
-# Logging
-# --------------------------------------------------------------------------
-log:
-  # Possible values: trace, debug, info, warn, error
-  # "info" is good for normal use. Change to "debug" when troubleshooting.
-  level: 'info'
-  format: 'json'
-# --------------------------------------------------------------------------
-# TOTP (Authenticator App) Settings
-# --------------------------------------------------------------------------
-totp:
-  # This name appears in your Authenticator app (Google Authenticator, Aegis, etc.)
-  issuer: 'home.lab'
-  period: 30          # Standard 30-second codes
-  skew: 1             # Allows 1 period of clock drift
+  # Explicitly enable the auth-request endpoint consumed by Nginx Proxy Manager's
+  # `auth_request /internal/authelia/authz` subrequest block.
+  endpoints:
+    authz:
+      auth-request:
+        implementation: 'AuthRequest'
 
 # --------------------------------------------------------------------------
-# WebAuthn / Passkeys (Recommended modern 2FA)
+# Logging (Grafana Alloy / Loki Integration)
+# --------------------------------------------------------------------------
+log:
+  # Log verbosity: trace | debug | info | warn | error
+  level: 'info'
+  # Structured JSON format allows Grafana Alloy & Loki to parse fields cleanly
+  format: 'json'
+  # Always emit logs to container stdout so Docker & Alloy capture every event
+  keep_stdout: true
+
+# --------------------------------------------------------------------------
+# TOTP (Time-Based One-Time Password / Authenticator App)
+# --------------------------------------------------------------------------
+totp:
+  # Label displayed inside your authenticator app (Aegis, Google Authenticator, etc.)
+  issuer: 'home.lab'
+  period: 30          # Standard 30-second token rotation window
+  skew: 1             # Tolerate +/- 30s clock drift between mobile device and NAS
+
+# --------------------------------------------------------------------------
+# WebAuthn / Passkeys (Hardware Keys & Biometrics)
 # --------------------------------------------------------------------------
 webauthn:
   disable: false
   display_name: 'Home Lab'
-  attestation_conveyance_preference: indirect
+  attestation_conveyance_preference: 'indirect'
   selection_criteria:
     user_verification: 'preferred'
-  timeout: 60s
-
+  timeout: '60s'
 
 # --------------------------------------------------------------------------
-# Authentication Backend (Where users are stored)
+# Authentication Backend (File-Based User Store)
 # --------------------------------------------------------------------------
-# We use a simple file-based backend. Perfect for home labs.
 authentication_backend:
   file:
+    # Mounted from SOPS-encrypted config/users_database.enc.yml via Docker configs
     path: '/config/users_database.yml'
 
-    # Password hashing settings (Argon2id is currently the strongest practical choice)
+    # Argon2id password hashing parameters (OWASP recommended memory-hard profile)
     password:
       algorithm: 'argon2id'
       argon2:
         variant: 'argon2id'
         iterations: 3
-        memory: 65536        # 64 MB
+        memory: 65536        # 64 MB RAM per hash verification
         parallelism: 4
         key_length: 32
         salt_length: 16
 
 # --------------------------------------------------------------------------
-# Access Control Rules (The most important section)
+# Zero-Trust Access Control Rules
 # --------------------------------------------------------------------------
-# This decides WHO can access WHAT and with HOW MUCH security.
+# Evaluated top-to-bottom; first matching rule wins.
 access_control:
-  # If no rule matches → deny everything (safe default)
+  # Fail-closed default: deny any subdomain not explicitly listed below
   default_policy: 'deny'
 
   rules:
-    # The Authelia login page itself must be reachable without authentication
+    # 1. Bypass auth on the Authelia login portal itself to prevent redirect loops
     - domain: 'auth.home.lab'
       policy: 'bypass'
 
-    # Everything else under *.home.lab requires full two-factor authentication
+    # 2. Enforce full 2FA (password + TOTP/Passkey) on all internal admin UIs and apps
+    #    (npm.home.lab, wg.home.lab, grafana.home.lab, prometheus.home.lab, music.home.lab)
     - domain: '*.home.lab'
-      # Options: bypass | one_factor | two_factor
       policy: 'two_factor'
 
 # --------------------------------------------------------------------------
-# Session Settings
+# Session & Cookie Management
 # --------------------------------------------------------------------------
 session:
   name: 'authelia_session'
 
-  # The session secret is loaded from the environment variable:
-  # AUTHELIA_SESSION_SECRET (from secrets.enc.env)
-  # Do NOT put the real secret here.
-
-  expiration: '12h'      # How long a session lives
-  inactivity: '2h'       # Logout after 2 hours of no activity
+  # AUTHELIA_SESSION_SECRET is automatically read from environment variables
+  expiration: '12h'      # Absolute maximum session lifetime before requiring re-login
+  inactivity: '2h'       # Expire idle sessions after 2 hours without requests
 
   cookies:
-    # Root domain for the cookie
     - domain: 'home.lab'
-      # Where the login page lives
+      # Public entry URL of the Authelia portal (via NPM on port 8443)
       authelia_url: 'https://auth.home.lab:8443'
-      # Where to go after logging in directly at auth.home.lab
+      # Landing page after logging in directly at auth.home.lab without a target URL
       default_redirection_url: 'https://music.home.lab:8443'
 
-
-  # Connect to the Redis container for persistent session storage
+  # Persistent session store on the isolated `authelia-internal` Docker network
   redis:
     host: 'authelia-redis'
     port: 6379
 
 # --------------------------------------------------------------------------
-# Brute-force Protection
+# Brute-Force Regulation
 # --------------------------------------------------------------------------
 regulation:
-  max_retries: 5         # After 5 wrong attempts...
-  find_time: '2m'        # ...within 2 minutes...
-  ban_time: '15m'        # ...ban the IP for 15 minutes
+  max_retries: 5         # Lock out after 5 failed login attempts...
+  find_time: '2m'        # ...occurring within a 2-minute window...
+  ban_time: '15m'        # ...for 15 minutes
 
 # --------------------------------------------------------------------------
-# Storage (Database)
+# Local Storage (SQLite)
 # --------------------------------------------------------------------------
-# We use a simple SQLite file. Perfect for home use.
 storage:
-  # The encryption key is loaded from the environment variable:
-  # AUTHELIA_STORAGE_ENCRYPTION_KEY (from secrets.enc.env)
-  # Do NOT put the real key here.
-
+  # AUTHELIA_STORAGE_ENCRYPTION_KEY is automatically read from environment variables
   local:
+    # Stored on persistent NAS bind mount (/Volume1/DockerAppsData/authelia/config)
     path: '/config/db.sqlite3'
 
 # --------------------------------------------------------------------------
-# Notifications
+# Notifications (Password Reset / 2FA Enrollment Links)
 # --------------------------------------------------------------------------
-# For home use we just write notifications to a file.
-# Later you can switch to SMTP (email) if you want password reset emails.
 notifier:
   filesystem:
+    # Writes one-time reset/registration links to /config/notification.txt
     filename: '/config/notification.txt'
 
 # --------------------------------------------------------------------------
-# Identity Validation (JWT)
+# Identity Validation (Password Reset JWT)
 # --------------------------------------------------------------------------
 identity_validation:
   reset_password:
-    # JWT secret is loaded from the environment variable:
-    # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET  (from secrets.enc.env)
+    # Expanded via --config.experimental.filters=template from secrets.enc.env
     jwt_secret: '{{ env "AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET" }}'
