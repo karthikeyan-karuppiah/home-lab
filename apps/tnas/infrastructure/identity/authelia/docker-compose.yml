@@ -25,32 +25,8 @@ services:
     container_name: authelia
     restart: unless-stopped
 
-    # Run explicitly as 0:0 to match TerraMaster /Volume1 folder permissions.
-    user: "1000:1000"
-
-    # Bypass entrypoint.sh (which calls chown & su-exec) and invoke the Go binary
-    # directly so read_only: true and cap_drop: [ALL] work without extra capabilities.
-    entrypoint: ["/app/authelia"]
-    command: ["--config", "/config/configuration.yml", "--config.experimental.filters", "template"]
-
-    # CL-0007: Protect container root filesystem against runtime binary tampering
-    read_only: true
-
-    # CL-0003: Prevent execution binaries from escalating privileges
     security_opt:
       - no-new-privileges:true
-
-    # CL-0006: Drop all Linux kernel capabilities (Authelia listens on unprivileged port 9091)
-    cap_drop:
-      - ALL
-
-    # Ephemeral scratch space required under read-only root filesystems
-    tmpfs:
-      - /tmp
-      - /var/tmp
-      - /var/log
-      - /root
-      - /tmp/certs
 
     # Load secrets (AUTHELIA_SESSION_SECRET, AUTHELIA_STORAGE_ENCRYPTION_KEY,
     # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET, etc.) from your environment file.
@@ -81,7 +57,7 @@ services:
       # Set your local timezone (important for logs and TOTP)
       TZ: Europe/Stockholm
       # Enable Go template parsing so {{ env "..." }} works in configuration.yml
-      # AUTHELIA_CONFIG_EXPERIMENTAL_FILTERS: template
+      X_AUTHELIA_CONFIG_FILTERS: template
 
     # Wait until Redis passes its healthcheck and is ready to accept connections
     # before starting Authelia. This prevents session connection errors on boot.
@@ -105,7 +81,6 @@ services:
     deploy:
       resources:
         limits:
-          # CL-0026: Cap CPU/RAM usage (Argon2id password hashing uses brief CPU/RAM bursts)
           cpus: '0.50'
           memory: 256M
 
@@ -119,23 +94,8 @@ services:
     container_name: authelia-redis
     restart: unless-stopped
 
-    # CL-0007: Protect container root filesystem; RDB snapshots write to /data volume
-    read_only: true
-
-    # CL-0003: Prevent privilege escalation
     security_opt:
       - no-new-privileges:true
-
-    # CL-0006: Drop all Linux kernel capabilities, retaining SETUID/SETGID for entrypoint privilege drop
-    cap_drop:
-      - ALL
-    cap_add:
-      - SETUID
-      - SETGID
-
-    # Ephemeral scratch space for Redis temporary RDB save files if needed
-    tmpfs:
-      - /tmp
 
     # Save data to disk every 60 seconds if at least 1 key changed
     command: redis-server --save 60 1 --loglevel warning
@@ -163,7 +123,6 @@ services:
     deploy:
       resources:
         limits:
-          # CL-0026: Lightweight memory ceiling for session tokens
           cpus: '0.25'
           memory: 128M
 
