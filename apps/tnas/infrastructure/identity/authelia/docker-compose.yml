@@ -25,6 +25,10 @@ services:
     container_name: authelia
     restart: unless-stopped
 
+    # Run explicitly as 0:0 to bypass entrypoint chown on read-only Docker configs
+    # and match TerraMaster /Volume1 folder permissions.
+    user: "0:0"
+
     # CL-0007: Protect container root filesystem against runtime binary tampering
     read_only: true
 
@@ -35,9 +39,6 @@ services:
     # CL-0006: Drop all Linux kernel capabilities (Authelia listens on unprivileged port 9091)
     cap_drop:
       - ALL
-    cap_add:
-      - SETUID
-      - SETGID
 
     # Ephemeral scratch space required under read-only root filesystems
     tmpfs:
@@ -117,7 +118,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # CL-0006: Drop all Linux kernel capabilities
+    # CL-0006: Drop all Linux kernel capabilities, retaining SETUID/SETGID for entrypoint privilege drop
     cap_drop:
       - ALL
     cap_add:
