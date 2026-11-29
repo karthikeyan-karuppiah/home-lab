@@ -28,12 +28,28 @@ services:
       # HTTPS
       - "8443:443"
 
-    # Inject Git-tracked global HTTP config for JSON + $request_id access logging.
-    # Docker mounts this file on top of /data/nginx/custom/http_top.conf without
-    # modifying your existing proxy hosts or SSL certificates in /data.
+    # --------------------------------------------------------------------------
+    # Custom Entrypoint for Git-Tracked Global Nginx Config
+    # --------------------------------------------------------------------------
+    # Docker Compose "configs:" mounts files as read-only (ro). However, NPM's
+    # startup script runs "chown" on everything inside /data/nginx/custom/,
+    # which fails on read-only mounts and aborts container boot.
+    #
+    # To keep http_top.conf 100% Git-managed via Doco-CD without triggering
+    # read-only chown errors, we stage it in /tmp/http_top.conf and copy it
+    # into /data/nginx/custom/http_top.conf as a writable file before /init.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /data/nginx/custom
+        cp /tmp/http_top.conf /data/nginx/custom/http_top.conf
+        exec /init
+
+    # Stage Git-tracked http_top.conf in /tmp so the entrypoint can copy it
     configs:
       - source: npm_http_top
-        target: /data/nginx/custom/http_top.conf
+        target: /tmp/http_top.conf
 
     volumes:
       # Persistent data (proxy hosts, certificates, settings)
