@@ -1,3 +1,4 @@
+markdown
 # Home Infrastructure Lab
 
 [![Continuous Integration](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/ci.yaml/badge.svg)](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/ci.yaml)
@@ -15,6 +16,7 @@ This repository implements an infrastructure-as-code (IaC) methodology to enforc
 
 * **Continuous Delivery**: Handled natively by **Doco-CD**, acting as an on-premise GitOps controller that continuously reconciles state updates from the `main` branch.
 * **Network Hardening**: Exposes a single cryptographic edge ingress point via WireGuard. All underlying infrastructure portals, databases, and application UIs are completely insulated from the public web.
+* **End-to-End Request Tracing**: Nginx Proxy Manager generates or preserves an `X-Request-ID` (`$trace_id`) at edge ingress and propagates it across Authelia and backend applications into an ephemeral 12-hour RAM-backed Loki log store.
 
 🔎 For a comprehensive packet journey mapping and security breakdown, see the [System Architecture Document](ARCHITECTURE.md).
 
@@ -34,20 +36,20 @@ flowchart TB
     Client["📱 Remote / LAN Client<br/>(AllowedIPs: 192.168.1.0/24, 10.8.0.0/24)"]:::external
     WAN(("🌐 Public Internet<br/>(Only 51820/udp Exposed)")):::external
 
-    subgraph TNAS ["🖥️ TerraMaster F4-424 Pro (TOS) — 192.168.1.100"]
+    subgraph TNAS ["🖥️ TerraMaster F4-424 Pro (TOS) — 192.168.1.110"]
         direction TB
 
         subgraph HostLayer ["Layer 1: Host Network Perimeter & DNS"]
             direction LR
             WG["1️⃣ WireGuard (wg-easy)<br/>UDP :51820 | Injects DNS 10.8.0.1"]:::perimeter
-            DNS["2️⃣ Blocky DNS<br/>UDP/TCP :53 | Resolves *.home → .100"]:::security
+            DNS["2️⃣ Blocky DNS<br/>UDP/TCP :53 | Resolves *.home.lab → .110"]:::security
         end
 
         subgraph ProxyLayer ["Layer 2: Shared 'proxy' Bridge Network"]
             direction TB
-            NPM["3️⃣ Nginx Proxy Manager<br/>L7 Host Routing (:8080 / :8443)"]:::perimeter
+            NPM["3️⃣ Nginx Proxy Manager<br/>L7 Host Routing & $trace_id (:8080 / :8443)"]:::perimeter
             Auth["4️⃣ Authelia IdP<br/>ForwardAuth / SSO / 2FA (:9091)"]:::security
-            Navi["🎵 Navidrome Media Core<br/>Internal :4533 (:ro Media)"]:::core
+            Navi["🎵 Navidrome Media Core<br/>Internal :4533 | Remote-User SSO (:ro Media)"]:::core
         end
 
         subgraph IsolatedLayer ["Layer 3: Micro-Segmented 'authelia-internal'"]
@@ -55,14 +57,16 @@ flowchart TB
         end
 
         subgraph Observability ["Observability & SRE Plane"]
-            Prom["📈 Prometheus<br/>(Multi-Window SLO Rules)"]:::obs
-            Graf["📊 Grafana<br/>(Dashboards & Mobile Alerts)"]:::obs
+            Prom["📈 Prometheus<br/>(Metrics & SLO Rules :9090)"]:::obs
+            Alloy["🪵 Grafana Alloy<br/>(Docker Socket Log Collector)"]:::obs
+            Loki["📜 Grafana Loki<br/>(12h Ephemeral RAM Store :3100)"]:::obs
+            Graf["📊 Grafana<br/>(Dashboards, Alerts & Log Trace :3000)"]:::obs
         end
 
         subgraph ControlPlane ["GitOps & Backup Plane"]
             Doco["🔄 Doco-CD<br/>(Pull-Based GitOps Agent)"]:::core
             Restic["💾 Restic Backup<br/>(Daily Encrypted Snapshots)"]:::storage
-            Vol[("🗄️ /Volume1/DockerAppsData<br/>(WG, NPM, Authelia State)")]:::storage
+            Vol[("🗄️ /Volume1/DockerAppsData<br/>(WG, NPM, Authelia, Navidrome State)")]:::storage
         end
     end
 
@@ -71,19 +75,25 @@ flowchart TB
     %% Packet & Control Flows
     Client -->|"Encrypted Tunnel (51820/udp)"| WAN
     WAN -->|"Authenticated Handshake"| WG
-    WG <-->|"1. DNS Lookup (*.home → .100)"| DNS
+    WG <-->|"1. DNS Lookup (*.home.lab → .110)"| DNS
     WG -->|"2. HTTP/S Request (:8080 / :8443)"| NPM
-    NPM <-->|"3. ForwardAuth Check (:9091)"| Auth
+    NPM <-->|"3. ForwardAuth + X-Request-ID (:9091)"| Auth
     Auth <-->|"Session Lookup (:6379)"| Redis
-    NPM -->|"4. Authorized Traffic"| Navi
+    NPM -->|"4. Authorized Traffic + Remote-User"| Navi
     NPM -->|"4. Authorized Traffic"| Graf
 
     %% Observability & Storage Flows
     DNS -.->|"Scrape :4000/metrics"| Prom
     Prom -->|"Evaluate SLO Burn Rate"| Graf
+    NPM -.->|"JSON stdout (X-Request-ID)"| Alloy
+    Auth -.->|"JSON stdout (X-Request-ID)"| Alloy
+    Navi -.->|"JSON stdout (X-Request-ID)"| Alloy
+    Alloy -->|"Push Filtered Logs (<12h)"| Loki
+    Loki -->|"LogQL Trace Queries (:3100)"| Graf
     Vol --- WG
     Vol --- NPM
     Vol --- Auth
+    Vol --- Navi
     Vol -->|":ro Mount"| Restic
     Restic -->|"Client-Side AES-256"| B2
 ```
@@ -149,30 +159,56 @@ An isolated workflow evaluating branch metadata to enforce **Conventional Commit
 
 ## 🛠️ Service Catalog & Specifications
 
-### 🔐 Edge Ingress & Routing
+### 🔐 Edge Ingress, Routing & Identity
 
 #### 1. WireGuard VPN (`/wg-easy`)
 Provides high-performance, cryptographic remote entry paths into the lab network using a fast Split-Tunnel layout.
 * **Dynamic Endpoint Routing**: Enforced via **DuckDNS** (`<your-subdomain>.duckdns.org`) to maintain connection states across dynamic ISP public IP rotations.
 * **Image Registry**: `ghcr.io/wg-easy/wg-easy:v15`
 
-#### 2. Nginx Proxy Manager (`/nginx-proxy-manager`)
-Acts as the central reverse proxy and application layer router to handle hostname evaluation and decouple port configurations.
-* **Capability**: Exposes clean internal proxy channels and manages upstream data flows.
-* **Image Registry**: `jc21/nginx-proxy-manager:2.11`
+#### 2. Nginx Proxy Manager (`/nginx`)
+Acts as the central reverse proxy and application layer router to handle hostname evaluation, SSL termination, and `X-Request-ID` (`$trace_id`) generation.
+* **Capability**: Exposes clean internal proxy channels, streams JSON `stdout` access logs via `http_top.conf`, and forwards auth requests to Authelia.
+* **Image Registry**: `jc21/nginx-proxy-manager:latest`
+
+#### 3. Authelia & Redis (`/authelia`)
+Provides centralized Single Sign-On (SSO) and Two-Factor Authentication (TOTP / Passkeys) for all protected services.
+* **Micro-Segmented Session Store**: Uses `redis:7-alpine` isolated on a dedicated `authelia-internal` (`internal: true`) network with zero exposure to the shared `proxy` network.
+* **Image Registry**: `authelia/authelia:4.39`
 
 ### 🗺️ Network & Media Core
 
-#### 3. Blocky (`/blocky`)
-An ultra-lightweight local DNS proxy and network-wide sinkhole designed for local domain mapping and privacy hardening.
+#### 4. Blocky (`/blocky`)
+An ultra-lightweight local DNS proxy and network-wide sinkhole designed for local domain mapping (`*.home.lab`) and privacy hardening.
 * **Upstream Delivery**: DNS-over-HTTPS (DoH) utilizing secure endpoints via Quad9 (`dns.quad9.net`) and Cloudflare.
 * **Telemetry Protection**: Intercepts tracking and advertisement scripts at the name-resolution stage.
 * **Image Registry**: `ghcr.io/0xerr0r/blocky:v0.35`
 
-#### 4. Navidrome (`/navidrome`)
+#### 5. Navidrome (`/navidrome`)
 A streaming server subsystem compliant with Subsonic/Madsonic API specifications to host private media assets.
-* **Capability**: Multithreaded library indexing, metadata extraction, and streaming abstraction.
-* **Image Registry**: `deluan/navidrome:0.53`
+* **Zero-Trust Auth**: Isolated on the `proxy` network with no direct host port exposed; authenticates users automatically via Authelia's `Remote-User` header (`ND_EXTAUTH_USERHEADER`).
+* **Image Registry**: `deluan/navidrome:0.64.2`
+
+### 📈 Observability & Telemetry Plane
+
+#### 6. Prometheus (`/monitoring`)
+A time-series metrics engine evaluating infrastructure health and multi-window Service Level Objective (SLO) burn rates.
+* **Target Scraping**: Collects real-time DNS and system telemetry (including Blocky metrics on `:4000/metrics`).
+* **Image Registry**: `prom/prometheus:latest`
+
+#### 7. Grafana Loki (`/monitoring`)
+An ephemeral log aggregation engine designed for zero-disk-wear troubleshooting across the ingress and identity layers.
+* **Retention & Storage**: Enforces a strict 12-hour rolling retention window (`compactor`) backed by an in-memory `256M` `tmpfs` mount so zero logs touch NAS disks.
+* **Image Registry**: `grafana/loki:3.3.2`
+
+#### 8. Grafana Alloy (`/monitoring`)
+A lightweight OpenTelemetry/Loki collector agent that discovers running Docker containers via a read-only socket mount.
+* **End-to-End Request Tracing**: Drops logs older than 12 hours and ships structured JSON `stdout` streams to Loki to correlate `X-Request-ID` across **NPM → Authelia → Navidrome**.
+* **Image Registry**: `grafana/alloy:v1.5.1`
+
+#### 9. Grafana (`/monitoring`)
+The unified visualization plane combining Prometheus metric dashboards, mobile alerting, and Loki `X-Request-ID` log exploration.
+* **Image Registry**: `grafana/grafana-oss:latest`
 
 ---
 
@@ -180,24 +216,29 @@ A streaming server subsystem compliant with Subsonic/Madsonic API specifications
 
 The host operating system kernel rules enforce strict port boundaries. Only the WireGuard ingress port is mapped to your perimeter gateway.
 
-| Subsystem Component       | Container Port | Host Port | Network Layer  | Boundary / Purpose                              |
-| :------------------------ | :------------- | :-------- | :------------- | :---------------------------------------------- |
-| **WireGuard Ingress**     | `51820/udp`    | `51820`   | Layer 4 (UDP)  | Mapped Gateway Cryptographic Entry              |
-| **WireGuard UI**          | `51821/tcp`    | `51821`   | Layer 7 (HTTP) | Internal Peer Management Portal                 |
-| **Blocky DNS Proxy**      | `53/udp`       | `53`      | Layer 4 (UDP)  | Internal Network Resolution Ingress             |
-| **Blocky DNS Proxy**      | `53/tcp`       | `53`      | Layer 4 (TCP)  | Internal Fallback TCP Resolution                |
-| **Blocky API & Metrics**  | `4000/tcp`     | `4000`    | Layer 7 (HTTP) | Health Check / Telemetry Endpoint               |
-| **Nginx Proxy Manager**   | `80/tcp`       | `8080`    | Layer 7 (HTTP) | Local Hostname Routing Engine                   |
-| **Nginx UI Dashboard**    | `81/tcp`       | `81`      | Layer 7 (HTTP) | Internal Proxy Rules Configuration              |
-| **Nginx Secure Ingress**  | `443/tcp`      | `8443`    | Layer 7 (HTTPS)| Mapped for Local SSL Security Layers            |
-| **Authelia**              | `9091/tcp`     | —         | Layer 7 (HTTP) | Internal only (reached via NPM)                 |
-| **Navidrome Engine**      | `4533/tcp`     | `4533`    | Layer 7 (HTTP) | Dedicated Media Core Backend Ingress            |
+| Subsystem Component       | Container Port | Host Port | Network Layer  | Boundary / Purpose                                      |
+| :------------------------ | :------------- | :-------- | :------------- | :------------------------------------------------------ |
+| **WireGuard Ingress**     | `51820/udp`    | `51820`   | Layer 4 (UDP)  | Mapped Gateway Cryptographic Entry                      |
+| **WireGuard UI**          | `51821/tcp`    | `51821`   | Layer 7 (HTTP) | Internal Peer Management Portal                         |
+| **Blocky DNS Proxy**      | `53/udp`       | `53`      | Layer 4 (UDP)  | Internal Network Resolution Ingress                     |
+| **Blocky DNS Proxy**      | `53/tcp`       | `53`      | Layer 4 (TCP)  | Internal Fallback TCP Resolution                        |
+| **Blocky API & Metrics**  | `4000/tcp`     | `4000`    | Layer 7 (HTTP) | Health Check / Telemetry Endpoint                       |
+| **Nginx Proxy Manager**   | `80/tcp`       | `8080`    | Layer 7 (HTTP) | Local Hostname Routing Engine                           |
+| **Nginx UI Dashboard**    | `81/tcp`       | `81`      | Layer 7 (HTTP) | Internal Proxy Rules Configuration                      |
+| **Nginx Secure Ingress**  | `443/tcp`      | `8443`    | Layer 7 (HTTPS)| Mapped for Local SSL Security Layers                    |
+| **Authelia**              | `9091/tcp`     | —         | Layer 7 (HTTP) | Internal only (reached via NPM)                         |
+| **Authelia Redis**        | `6379/tcp`     | —         | Layer 7 (TCP)  | Internal only (`authelia-internal` isolated network)    |
+| **Navidrome Engine**      | `4533/tcp`     | —         | Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO)         |
+| **Prometheus Metrics**    | `9090/tcp`     | `9090`    | Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine               |
+| **Grafana UI**            | `3000/tcp`     | `3000`    | Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer               |
+| **Grafana Loki**          | `3100/tcp`     | —         | Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store)                |
+| **Grafana Alloy**         | `12345/tcp`    | —         | Layer 7 (HTTP) | Internal only (Docker Socket Log Collector)             |
 
 ---
 
 ## 📂 Storage Architecture & Volume Strategy
 
-To maximize system security and preserve container statelessness, host mount spaces are cleanly partitioned between persistent application databases and absolute Read-Only data volumes:
+To maximize system security and preserve container statelessness, host mount spaces are cleanly partitioned between persistent application databases, ephemeral RAM (`tmpfs`) buffers, and absolute Read-Only data volumes:
 
 ```text
 /Volume1/
@@ -205,7 +246,12 @@ To maximize system security and preserve container statelessness, host mount spa
 │   ├── Wireguard/           # Cryptographic tunnel peer profile states
 │   ├── blocky/              # Core YAML local domain network maps
 │   ├── nginx-proxy/         # Host routing tables and SQLite files
-│   └── navidrome/data/      # User database metadata index configurations
+│   ├── authelia/
+│   │   ├── config/          # SQLite database and filesystem notifications
+│   │   └── redis/           # Persistent Redis session snapshots
+│   ├── navidrome/data/      # User database metadata index configurations
+│   ├── prometheus/data/     # Time-series metrics TSDB storage
+│   └── grafana/             # Dashboards, data sources, and alert state
 └── homes/<username>/
     └── songs/               # Media Storage Vault (:ro Read-Only Mount)
 ```
