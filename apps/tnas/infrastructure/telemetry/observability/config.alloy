@@ -41,6 +41,7 @@ loki.source.docker "default" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   labels     = {"host" = "tnas"}
+  tail_from_end = true
   forward_to = [loki.process.drop_old.receiver]
 }
 
@@ -58,8 +59,9 @@ local.file_match "npm_trace" {
 }
 
 loki.source.file "npm_trace" {
-  targets    = local.file_match.npm_trace.targets
-  forward_to = [loki.process.drop_old.receiver]
+  targets       = local.file_match.npm_trace.targets
+  tail_from_end = true
+  forward_to    = [loki.process.drop_old.receiver]
 }
 
 // -----------------------------------------------------------------------------
