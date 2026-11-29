@@ -22,6 +22,10 @@ services:
       # HTTP query management and statistics telemetry dashboard API
       - "4000:4000"
 
+    networks:
+      - default
+      - proxy
+
     volumes:
       # Keep your primary network configuration block mapped safely as an immutable resource reference
       - ./config.yml:/app/config.yml:ro
@@ -52,3 +56,6 @@ services:
           # CL-0026: Impose strict resource ceilings to prevent container execution loops from starving the host NAS
           cpus: '0.25'
           memory: 256M
+networks:
+  proxy:
+    external: true
