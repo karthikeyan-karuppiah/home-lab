@@ -41,15 +41,14 @@ loki.source.docker "default" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.relabel.containers.output
   labels     = {"host" = "tnas"}
-  tail_from_end = true
   forward_to = [loki.process.drop_old.receiver]
 }
 
 // -----------------------------------------------------------------------------
 // 4. Nginx Proxy Manager JSON Trace Log Collection
 // -----------------------------------------------------------------------------
-// Tails NPM's custom JSON trace_access.log file so edge request_id entries
-// appear in Loki alongside Navidrome's backend stream logs.
+// Tails NPM's custom JSON trace_access.log from the end of the file so edge
+// request_id entries appear in Loki alongside Navidrome's backend stream logs.
 local.file_match "npm_trace" {
   path_targets = [{
     "__path__"  = "/var/log/npm/trace_access.log",
