@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.6.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.5.0...v1.6.0) (2026-11-29)
+
+
+### Features
+
+* **security:** blocky remove host port mapping 4000:4000 ([0f87b32](https://github.com/karthikeyan-karuppiah/home-lab/commit/0f87b3249896ae55be891c7428abf379c33cb75a))
+* **security:** blocky unpublish port 4000, bridge to proxy network, and bump to v0.37.0 ([a6e8c58](https://github.com/karthikeyan-karuppiah/home-lab/commit/a6e8c5898a0b9144bc29271b2d482bfaeaa5f9cf))
+* **security:** monitoring unpublish ports 3000 and 9090 and bridge to proxy network ([dc97d6d](https://github.com/karthikeyan-karuppiah/home-lab/commit/dc97d6d0e15696409bb844ab113850e06a0d941f))
+
+
+### Bug Fixes
+
+* **blocky:** restore full DoH endpoint and denylist paths in config.yml ([bb99b60](https://github.com/karthikeyan-karuppiah/home-lab/commit/bb99b60f391ac6426cfb550081fb6e6dba81d499))
+
 ## [1.5.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.4.0...v1.5.0) (2026-11-29)
 
 
