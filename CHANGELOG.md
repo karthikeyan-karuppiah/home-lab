@@ -1,5 +1,57 @@
 # Changelog
 
+## [1.5.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.4.0...v1.5.0) (2026-11-29)
+
+
+### Features
+
+* **monitoring:** ingest NPM JSON trace_access.log into Loki via Alloy ([0b26c18](https://github.com/karthikeyan-karuppiah/home-lab/commit/0b26c18ad5a42fface2601b4c79df979d00c4d42))
+* **navidrome:** enable Authelia SSO and restrict traffic to proxy network ([ff4d455](https://github.com/karthikeyan-karuppiah/home-lab/commit/ff4d455b6fb80f4a33e6a141bce46e5f98bc4f8f))
+* **nginx:** mount custom http_top.conf for JSON access logs and request ID tracing ([ce2a237](https://github.com/karthikeyan-karuppiah/home-lab/commit/ce2a237bfded5a79b792e7742d8627b4f6da9e80))
+* **nginx:** preserve client-supplied X-Request-ID via $trace_id map ([9239c21](https://github.com/karthikeyan-karuppiah/home-lab/commit/9239c21e3d91832ae270a443e6abb7f302c7633d))
+* **security:** place admin UIs and internal apps behind Authelia 2FA ([300abf5](https://github.com/karthikeyan-karuppiah/home-lab/commit/300abf59bed4f224fb7efde5fd4970026889a018))
+* **security:** place NPM UI (81) behind Authelia 2FA ([a19232a](https://github.com/karthikeyan-karuppiah/home-lab/commit/a19232abeeece52766fc2c6b362527c0178b1cdf))
+* **security:** place NPM UI (81) behind Authelia 2FA ([85f22d0](https://github.com/karthikeyan-karuppiah/home-lab/commit/85f22d04ecf5d85ffdec8ae4086f21636201539a))
+* **security:** place NPM UI (81) behind Authelia 2FA ([3506a9b](https://github.com/karthikeyan-karuppiah/home-lab/commit/3506a9b685919e43172df709039db5b12ca3c637))
+* **security:** place WireGuard UI (51821) behind Authelia 2FA ([e9b2d92](https://github.com/karthikeyan-karuppiah/home-lab/commit/e9b2d92e35830a16682c277ff5a9a62804259290))
+
+
+### Bug Fixes
+
+* **monitoring:** drop container logs older than 12h in Alloy and Loki ([f3e10cd](https://github.com/karthikeyan-karuppiah/home-lab/commit/f3e10cd9cf054065aee9752e5535d6be036e8f79))
+* **monitoring:** enable tail_from_end in Alloy log sources to prevent replay rejections ([8555759](https://github.com/karthikeyan-karuppiah/home-lab/commit/8555759e076d8c29c26bff23ad44e6cf62d26557))
+* **monitoring:** remove unsupported tail_from_end from loki.source.docker ([66bee68](https://github.com/karthikeyan-karuppiah/home-lab/commit/66bee68407de450c05bc364fda4457e46f537456))
+* **nginx:** stage http_top.conf in /tmp and copy via entrypoint before /init ([94dda69](https://github.com/karthikeyan-karuppiah/home-lab/commit/94dda69651d415cb6125b17c57e5f9f06cb41148))
+* **nginx:** update npm_http_top config path to ./http_top.conf ([d0cab2e](https://github.com/karthikeyan-karuppiah/home-lab/commit/d0cab2e11bd95f6ab2edb031156be7f538f091bb))
+* **nginx:** write JSON access logs to /proc/1/fd/1 instead of /dev/stdout ([c0683db](https://github.com/karthikeyan-karuppiah/home-lab/commit/c0683dbbc32e86a837ff045b6fbe6dac7e2dda82))
+* **wg-easy:** correct loopback IP typo in healthcheck ([c936716](https://github.com/karthikeyan-karuppiah/home-lab/commit/c93671664f87db78459de0ad6736c4c71915a3ca))
+* **wg-easy:** correct loopback IP typo in healthcheck ([fe5b244](https://github.com/karthikeyan-karuppiah/home-lab/commit/fe5b24413107f255657b01b323c684069f0c5bca))
+* **wg-easy:** remove  healthcheck ([59c14ab](https://github.com/karthikeyan-karuppiah/home-lab/commit/59c14abfe647e1efe65fea4f8fa27a493c139f3d))
+* **wg-easy:** update healthcheck to target IPv4 port 51821 ([8c535c5](https://github.com/karthikeyan-karuppiah/home-lab/commit/8c535c50ba977e9491c4b542ab8b89f85cce69d4))
+
+
+### Reverts
+
+* **security:** place NPM UI (81) behind Authelia 2FA ([8405da8](https://github.com/karthikeyan-karuppiah/home-lab/commit/8405da8fda468e85d59df9948a55b38602fc3925))
+* **security:** Revert place admin UIs and internal apps behind Authelia 2FA ([bb87a25](https://github.com/karthikeyan-karuppiah/home-lab/commit/bb87a25ae1885b401688fc2db4dd9632729435cf))
+* **security:** Revert place admin UIs and internal apps behind Authelia 2FA ([ce12389](https://github.com/karthikeyan-karuppiah/home-lab/commit/ce12389e318e25c0bedbac236cfebe38cb2be6ee))
+* **security:** Revert place admin UIs and internal apps behind Authelia 2FA ([b367e35](https://github.com/karthikeyan-karuppiah/home-lab/commit/b367e3500b6958eb7cd55aeb121b4cae256a0ca1))
+
+
+### Documentation
+
+* **architecture:** align packet journey and telemetry flow with 192.168.1.110, SSO, and Loki tracing ([aad878d](https://github.com/karthikeyan-karuppiah/home-lab/commit/aad878d24c12c5dc9dcb8350b7a3bf6c6c1b375e))
+* **dns:** add TNAS Blocky and WireGuard network architecture runbook ([855b108](https://github.com/karthikeyan-karuppiah/home-lab/commit/855b1081b3842eb6a17234241b9342c5803d3e88))
+* **observability:** add runbook for X-Request-ID tracing and ephemeral Loki setup ([0a82b3f](https://github.com/karthikeyan-karuppiah/home-lab/commit/0a82b3ffa115bfeb0ddc72e70cd66f65f6fc7919))
+* **runbooks:** add operational runbook for Authelia SSO, 2FA, and Redis session management ([472eefb](https://github.com/karthikeyan-karuppiah/home-lab/commit/472eefb00edd68dceb403f23b254b3a7157862fe))
+
+
+### Miscellaneous Chores
+
+* **authelia:** add redis healthcheck and isolate session network ([f56bc7b](https://github.com/karthikeyan-karuppiah/home-lab/commit/f56bc7b86c891163190b7952039e79620e26f20b))
+* **authelia:** revert log level from debug back to info ([fb3d6ed](https://github.com/karthikeyan-karuppiah/home-lab/commit/fb3d6ed69e6159bbae169ab8d7ef609637983976))
+* **navidrome:** replace deprecated reverse proxy auth env vars with ND_EXTAUTH_* ([3700802](https://github.com/karthikeyan-karuppiah/home-lab/commit/370080237e7599fa6240cb308882371cdbeeac89))
+
 ## [1.4.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.3.4...v1.4.0) (2026-11-25)
 
 
