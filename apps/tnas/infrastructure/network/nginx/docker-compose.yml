@@ -26,7 +26,7 @@ services:
       # Admin UI - only reachable via the proxy network
       - "81:81"
       # HTTPS
-      - "8443:443"
+      # - "8443:443"
 
     # --------------------------------------------------------------------------
     # Custom Entrypoint for Git-Tracked Global Nginx Config
