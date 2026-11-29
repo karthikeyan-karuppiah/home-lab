@@ -31,7 +31,7 @@ services:
     # Bypass entrypoint.sh (which calls chown & su-exec) and invoke the Go binary
     # directly so read_only: true and cap_drop: [ALL] work without extra capabilities.
     entrypoint: ["/app/authelia"]
-    command: ["--config", "/config/configuration.yml", "--config", "/config/users_database.yml"]
+    command: ["--config", "/config/configuration.yml"]
 
     # CL-0007: Protect container root filesystem against runtime binary tampering
     read_only: true
