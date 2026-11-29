@@ -25,9 +25,13 @@ services:
     container_name: authelia
     restart: unless-stopped
 
-    # Run explicitly as 0:0 to bypass entrypoint chown on read-only Docker configs
-    # and match TerraMaster /Volume1 folder permissions.
+    # Run explicitly as 0:0 to match TerraMaster /Volume1 folder permissions.
     user: "0:0"
+
+    # Bypass entrypoint.sh (which calls chown & su-exec) and invoke the Go binary
+    # directly so read_only: true and cap_drop: [ALL] work without extra capabilities.
+    entrypoint: ["/app/authelia"]
+    command: ["--config", "/config/configuration.yml", "--config", "/config/users_database.yml"]
 
     # CL-0007: Protect container root filesystem against runtime binary tampering
     read_only: true
