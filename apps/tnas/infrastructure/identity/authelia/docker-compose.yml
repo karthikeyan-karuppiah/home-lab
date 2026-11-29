@@ -31,7 +31,7 @@ services:
     # Bypass entrypoint.sh (which calls chown & su-exec) and invoke the Go binary
     # directly so read_only: true and cap_drop: [ALL] work without extra capabilities.
     entrypoint: ["/app/authelia"]
-    command: ["--config", "/config/configuration.yml"]
+    command: ["--config", "/config/configuration.yml", "--config.experimental.filters", "template"]
 
     # CL-0007: Protect container root filesystem against runtime binary tampering
     read_only: true
@@ -80,7 +80,7 @@ services:
       # Set your local timezone (important for logs and TOTP)
       TZ: Europe/Stockholm
       # Enable Go template parsing so {{ env "..." }} works in configuration.yml
-      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_CONFIG_EXPERIMENTAL_FILTERS: template
 
     # Wait until Redis passes its healthcheck and is ready to accept connections
     # before starting Authelia. This prevents session connection errors on boot.
