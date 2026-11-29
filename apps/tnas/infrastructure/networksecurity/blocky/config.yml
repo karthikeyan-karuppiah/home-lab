@@ -98,6 +98,8 @@ customDNS:
     music.home.lab: 192.168.1.110
     wg.home.lab: 192.168.1.110
     npm.home.lab: 192.168.1.110
+    grafana.home.lab: 192.168.1.110
+    prometheus.home.lab: 192.168.1.110
 
 # ==============================================================================
 # 7. PROMETHEUS TELEMETRY

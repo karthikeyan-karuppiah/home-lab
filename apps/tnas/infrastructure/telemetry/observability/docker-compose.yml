@@ -20,6 +20,12 @@ services:
     # Overrides container UID/GID to solve TerraMaster /Volume1 folder permission blocks
     user: "0:0"
 
+    # Keep 'default' for internal monitoring targets and attach 'proxy' so
+    # Prometheus can scrape blocky:4000 and serve NPM without host ports.
+    networks:
+      - default
+      - proxy
+
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml
       - /Volume1/DockerAppsData/prometheus/data:/prometheus
@@ -27,9 +33,6 @@ services:
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
-
-    ports:
-      - "9090:9090"
 
   # --------------------------------------------------------------------------
   # Grafana - Unified Metrics & Log Visualization UI
@@ -42,8 +45,10 @@ services:
     # Keeps Grafana working cleanly with /Volume1 host directory permissions
     user: "0:0"
 
-    ports:
-      - "3000:3000"
+    # Keep 'default' to reach Prometheus & Loki; attach 'proxy' for NPM ingress
+    networks:
+      - default
+      - proxy
 
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
@@ -109,6 +114,13 @@ services:
     # Wait for Loki to start before shipping container log streams
     depends_on:
       - loki
+
+# ==============================================================================
+# Networks
+# ==============================================================================
+networks:
+  proxy:
+    external: true
 
 # ==============================================================================
 # Configs
