@@ -5,8 +5,10 @@
 # hostnames of your encrypted upstream DNS servers (dns.quad9.net &
 # cloudflare-dns.com) and denylist URLs before encrypted DNS is ready.
 bootstrapDns:
-  - upstream: tcp+udp:9.9.9.9 # Quad9 plain DNS (supports both TCP and UDP)
-  - upstream: tcp+udp:1.1.1.1 # Cloudflare plain DNS (fallback)
+  # Quad9 plain DNS (supports both TCP and UDP)
+  - upstream: tcp+udp:9.9.9.9
+  # Cloudflare plain DNS (fallback)
+  - upstream: tcp+udp:1.1.1.1
 
 # ==============================================================================
 # 2. UPSTREAM RESOLVERS (DNS-over-HTTPS)
@@ -17,8 +19,10 @@ bootstrapDns:
 upstreams:
   groups:
     default:
-      - https://quad9.net     # Quad9 DoH (includes threat blocking)
-      - https://cloudflare-dns.com # Cloudflare DoH (fast redundancy)
+      # Quad9 DoH (includes threat blocking)
+      - https://dns.quad9.net/dns-query
+      # Cloudflare DoH (fast redundancy)
+      - https://cloudflare-dns.com/dns-query
 
 # ==============================================================================
 # 3. AD, MALWARE & TRACKING BLOCKING
@@ -27,13 +31,16 @@ blocking:
   # Categorized blocklists downloaded and compiled into memory by Blocky.
   denylists:
     ads:
-      - https://githubusercontent.com # General ad & tracker domains
+      # General ad & tracker domains
+      - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
     malware:
-      - https://firebog.net # Known malware distribution hosts
-      - https://firebog.net # Known phishing & credential-harvesting domains
+      # Known malware distribution hosts
+      - https://v.firebog.net/hosts/Prigent-Malware.txt
+      # # Known phishing & credential-harvesting domains
+      - https://v.firebog.net/hosts/RPiList-Phishing.txt
     tracking:
-      - https://firebog.net # Web analytics & telemetry trackers
-
+      # Web analytics & telemetry trackers
+      - https://v.firebog.net/hosts/Easyprivacy.txt
   # Maps client groups to the denylist categories above.
   # "default" applies to every LAN and WireGuard VPN client unless overridden.
   clientGroupsBlock:
@@ -46,7 +53,6 @@ blocking:
   # "zeroIp" returns 0.0.0.0 (IPv4) or :: (IPv6), causing clients to fail fast
   # without waiting for timeouts.
   blockType: zeroIp
-
   loading:
     # Automatically re-downloads and refreshes all blocklists every 4 hours
     # without dropping active DNS queries.
@@ -57,11 +63,16 @@ blocking:
 # ==============================================================================
 # Speeds up repeat lookups and reduces external DoH requests.
 caching:
-  minTime: 5m            # Minimum TTL: cache records for at least 5 minutes
-  maxTime: 30m           # Maximum TTL: expire cached records after 30 minutes
-  prefetching: true      # Proactively refresh popular domains before they expire
-  prefetchExpires: 2h    # Keep tracking domain popularity for 2 hours
-  prefetchThreshold: 5   # Prefetch a domain if queried at least 5 times within prefetchExpires
+  # Minimum TTL: cache records for at least 5 minutes
+  minTime: 5m
+  # Maximum TTL: expire cached records after 30 minutes
+  maxTime: 30m
+  # Proactively refresh popular domains before they expire
+  prefetching: true
+  # Keep tracking domain popularity for 2 hours
+  prefetchExpires: 2h
+  # Prefetch a domain if queried at least 5 times within prefetchExpires
+  prefetchThreshold: 5
 
 # ==============================================================================
 # 5. CONTAINER LISTENING PORTS
@@ -69,8 +80,10 @@ caching:
 # Defines which ports Blocky binds to *inside* the container (0.0.0.0).
 # Host exposure is controlled separately in docker-compose.yml under `ports:`.
 ports:
-  dns: 53                 # Standard DNS port (keep mapped on host for LAN/VPN clients)
-  http: 4000              # Internal HTTP API & Prometheus metrics port (safe to unpublish from host once Prometheus scrapes `blocky:4000` over Docker DNS)
+  # Standard DNS port (keep mapped on host for LAN/VPN clients)
+  dns: 53
+  # # Internal HTTP API & Prometheus metrics port (safe to unpublish from host once Prometheus scrapes `blocky:4000` over Docker DNS)
+  http: 4000
 
 # ==============================================================================
 # 6. LOCAL SPLIT-HORIZON DNS OVERRIDES
@@ -80,12 +93,11 @@ ports:
 # hair-pinning through the public internet.
 customDNS:
   mapping:
-    auth.home.lab: 192.168.1.110  # Authelia SSO / 2FA portal
-    music.home: 192.168.1.110     # Navidrome short alias
-    music.home.lab: 192.168.1.110 # Navidrome primary domain
-    wg.home.lab: 192.168.1.110    # WireGuard (wg-easy) admin UI
-    npm.home.lab: 192.168.1.110   # Nginx Proxy Manager admin UI
-    # Tip: Add grafana.home.lab & prometheus.home.lab here when locking down ports 3000/9090
+    auth.home.lab: 192.168.1.110
+    music.home: 192.168.1.110
+    music.home.lab: 192.168.1.110
+    wg.home.lab: 192.168.1.110
+    npm.home.lab: 192.168.1.110
 
 # ==============================================================================
 # 7. PROMETHEUS TELEMETRY
