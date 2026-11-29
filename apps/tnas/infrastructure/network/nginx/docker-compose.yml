@@ -3,7 +3,7 @@
 # Location: apps/tnas/infrastructure/network/nginx/docker-compose.yml
 # ==============================================================================
 # This is the central reverse proxy of your home lab.
-# It receives all requests (music.home, auth.home, etc.) and decides
+# It receives all requests (music.home.lab, auth.home.lab, etc.) and decides
 # where to send them.
 #
 # With Authelia, NPM will also ask Authelia for permission
@@ -52,7 +52,7 @@ services:
 
 configs:
   npm_http_top:
-    file: ./config/http_top.conf
+    file: ./http_top.conf
 
 # ==============================================================================
 # Networks
