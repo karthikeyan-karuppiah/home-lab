@@ -35,6 +35,9 @@ services:
     # CL-0006: Drop all Linux kernel capabilities (Authelia listens on unprivileged port 9091)
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
 
     # Ephemeral scratch space required under read-only root filesystems
     tmpfs:
@@ -117,6 +120,9 @@ services:
     # CL-0006: Drop all Linux kernel capabilities
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
 
     # Ephemeral scratch space for Redis temporary RDB save files if needed
     tmpfs:
