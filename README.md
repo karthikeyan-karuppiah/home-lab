@@ -23,8 +23,8 @@ This repository implements an infrastructure-as-code (IaC) methodology to enforc
 ---
 
 ### 🌐 Zero-Trust Network & Traffic Flow
-<!-- BEGIN_MERMAID_GRAPH -->
 ```mermaid
+<!-- BEGIN_MERMAID_GRAPH -->
 flowchart TB
     classDef external fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
     classDef perimeter fill:#0f172a,stroke:#38bdf8,color:#f8fafc,stroke-width:2px
@@ -96,8 +96,9 @@ flowchart TB
     Vol --- Navi
     Vol -->|":ro Mount"| Restic
     Restic -->|"Client-Side AES-256"| B2
-```
 <!-- END_MERMAID_GRAPH -->
+```
+
 ---
 ### 📐 Architecture Decision Records (ADRs)
 

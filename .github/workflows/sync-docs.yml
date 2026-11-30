@@ -44,11 +44,11 @@ jobs:
           # Export a merged YAML file for the Mermaid diagram generator.
           # --no-interpolate keeps ${SECRET} placeholders as-is so CI does not fail
           # on missing SOPS-encrypted secrets.
-          docker compose $FILES config --no-interpolate > /tmp/merged.yml
+          docker compose $FILES config --no-interpolate --no-path-resolution > /tmp/merged.yml
 
           # Export the exact same merged configuration as strict JSON.
           # JSON is much safer to parse with jq than raw YAML.
-          docker compose $FILES config --no-interpolate --format json > /tmp/merged.json
+          docker compose $FILES config --no-interpolate --no-path-resolution --format json > /tmp/merged.json
 
       # ------------------------------------------------------------------------
       # STEP 3: Generate the Service Catalog grouped by "docs.group" labels
