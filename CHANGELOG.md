@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.7.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.6.0...v1.7.0) (2026-11-30)
+
+
+### Features
+
+* **security:** authelia enforce read-only rootfs, drop capabilities, and add resource limits ([0710b49](https://github.com/karthikeyan-karuppiah/home-lab/commit/0710b49e43ec581e8419be5fe0a0d54347aed834))
+
+
+### Bug Fixes
+
+* **authelia:** add SETUID and SETGID capabilities for entrypoint privilege drop ([ef5080e](https://github.com/karthikeyan-karuppiah/home-lab/commit/ef5080ed1249f62792418bc7a84fe6c29f8e40ee))
+* **authelia:** add writable tmpfs mounts for /var/tmp, /var/log, and /root ([b503a38](https://github.com/karthikeyan-karuppiah/home-lab/commit/b503a38beca44350e52a7ff0a4c5a3e95acbd483))
+* **authelia:** invoke /app/authelia binary directly to bypass entrypoint su-exec and chown ([e3bbd43](https://github.com/karthikeyan-karuppiah/home-lab/commit/e3bbd432bd040a2b94c213d83343c88a0f7817fe))
+* **authelia:** mount /tmp/certs tmpfs directory and remove unused filter env var ([c7b7270](https://github.com/karthikeyan-karuppiah/home-lab/commit/c7b727067439a49bf19b3a6db6ce01d46f5e3e89))
+* **authelia:** pass only configuration.yml to --config flag ([27e9474](https://github.com/karthikeyan-karuppiah/home-lab/commit/27e947413ee237a8e224404b01035c996179cfa4))
+* **authelia:** remove invalid keep_stdout without file_path and match host UID 1000 ([cb4b0e3](https://github.com/karthikeyan-karuppiah/home-lab/commit/cb4b0e3f3183f0250e2441f94173b6d4a58fa780))
+* **authelia:** restore auth and music subdomains with port 8443 in session cookies ([48b4370](https://github.com/karthikeyan-karuppiah/home-lab/commit/48b43702bf06c36bfa0761d3d91185e0987b61f6))
+* **authelia:** set explicit user 0:0 to bypass entrypoint chown on read-only configs ([18a3e23](https://github.com/karthikeyan-karuppiah/home-lab/commit/18a3e23ff138efbd04b059c1167dce830eeb9016))
+* **authelia:** use --config.experimental.filters=template for v4.39 compatibility ([2868786](https://github.com/karthikeyan-karuppiah/home-lab/commit/286878647a218b7482f42de98d0c69e3ff58c50f))
+* **monitoring:** move alloy storage path to /tmp/alloy ([7c72dfd](https://github.com/karthikeyan-karuppiah/home-lab/commit/7c72dfd305e1136f2d56c721a4325b6b91b61134))
+* **monitoring:** set uid=0,gid=0 on alloy /var/lib/alloy/data tmpfs mount ([9e982fc](https://github.com/karthikeyan-karuppiah/home-lab/commit/9e982fc21b01f6b077f6a36cb118f048e302de9a))
+* **observability:** remove duplicate command key in alloy service definition ([9f29b33](https://github.com/karthikeyan-karuppiah/home-lab/commit/9f29b33f08f248251a835618e11d45a0643bcc73))
+
+
+### Reverts
+
+* **authelia:** restore working compose and config with no-new-privileges and resource limits ([c8cc53d](https://github.com/karthikeyan-karuppiah/home-lab/commit/c8cc53d9222c4345a3b7f4eb84c307a574ebef59))
+
+
+### Miscellaneous Chores
+
+* **authelia:** document configuration.yml and configure read-only cert path ([9beb5b7](https://github.com/karthikeyan-karuppiah/home-lab/commit/9beb5b7dcf20a119200a309ea98f289b25de2c3d))
+
 ## [1.6.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.5.0...v1.6.0) (2026-11-29)
 
 
