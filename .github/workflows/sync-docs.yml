@@ -182,7 +182,7 @@ jobs:
 
       # ------------------------------------------------------------------------
       # STEP 7: Render the container-level Mermaid diagram via prebuilt container
-      # Flags: -f mermaid (raw diagram syntax), -p (ports), -n (networks), -v (volumes)
+      # Flags: -f TEXT (raw Mermaid syntax), -p (ports), -n (networks), -v (volumes)
       # Wrapping in ```mermaid ... ``` ensures GitHub renders it visually.
       # ------------------------------------------------------------------------
       - name: Generate Container Mermaid Diagram
@@ -190,10 +190,9 @@ jobs:
           {
             echo '```mermaid'
             docker run --rm -v /tmp:/data derlin/docker-compose-viz-mermaid:1 \
-              /data/merged.yml -f mermaid -p -n -v
+              /data/merged.yml -f TEXT -p -n -v
             echo '```'
           } > /tmp/mermaid-graph.md
-
 
       # ------------------------------------------------------------------------
       # STEP 8: Replace content between <!-- BEGIN_... --> and <!-- END_... -->
