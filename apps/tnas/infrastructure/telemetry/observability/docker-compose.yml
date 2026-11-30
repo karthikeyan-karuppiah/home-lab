@@ -170,7 +170,13 @@ services:
     # Ephemeral scratch and WAL position storage required by --storage.path
     tmpfs:
       - /tmp
-      - /var/lib/alloy/data:uid=0,gid=0,mode=0755
+
+    # --storage.path from /var/lib/alloy/data to /tmp/alloy so alloy can initialize storage cleanly under read_only and cap_drop: ALL
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/tmp/alloy
+      - /etc/alloy/config.alloy
 
     command:
       - run
