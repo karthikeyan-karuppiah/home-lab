@@ -241,8 +241,9 @@ The host operating system kernel rules enforce strict port boundaries. Only the 
 ## 📂 Storage Architecture & Volume Strategy
 
 To maximize system security and preserve container statelessness, host mount spaces are cleanly partitioned between persistent application databases, ephemeral RAM (`tmpfs`) buffers, and absolute Read-Only data volumes:
-<!-- BEGIN_STORAGE_MATRIX -->
+
 ```text
+<!-- BEGIN_STORAGE_MATRIX -->
 /Volume1/
 ├── DockerAppsData/
 │   ├── Wireguard/           # Cryptographic tunnel peer profile states
@@ -256,8 +257,9 @@ To maximize system security and preserve container statelessness, host mount spa
 │   └── grafana/             # Dashboards, data sources, and alert state
 └── homes/<username>/
     └── songs/               # Media Storage Vault (:ro Read-Only Mount)
-```
 <!-- END_STORAGE_MATRIX -->
+```
+
 
 
 <!-- BEGIN_SERVICE_CATALOG -->
