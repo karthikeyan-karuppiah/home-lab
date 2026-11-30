@@ -170,7 +170,7 @@ services:
     # Ephemeral scratch and WAL position storage required by --storage.path
     tmpfs:
       - /tmp
-      - /var/lib/alloy/data
+      - /var/lib/alloy/data:uid=0,gid=0,mode=0755
 
     command:
       - run
