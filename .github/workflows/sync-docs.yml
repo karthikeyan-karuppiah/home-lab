@@ -186,7 +186,7 @@ jobs:
       # ------------------------------------------------------------------------
       - name: Generate Container Mermaid Diagram
         run: |
-          docker run --rm -v /tmp:/data derlin/docker-compose-viz-mermaid:0.5.0 \
+          docker run --rm -v /tmp:/data derlin/docker-compose-viz-mermaid:1 \
             /data/merged.yml -f markdown -p -n -v -o /data/mermaid-graph.md
 
       # ------------------------------------------------------------------------
