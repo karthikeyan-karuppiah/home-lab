@@ -178,12 +178,6 @@ services:
       - --storage.path=/tmp/alloy
       - /etc/alloy/config.alloy
 
-    command:
-      - run
-      - --server.http.listen-addr=0.0.0.0:12345
-      - --storage.path=/var/lib/alloy/data
-      - /etc/alloy/config.alloy
-
     configs:
       - source: alloy_config
         target: /etc/alloy/config.alloy
