@@ -23,7 +23,7 @@ This repository implements an infrastructure-as-code (IaC) methodology to enforc
 ---
 
 ### 🌐 Zero-Trust Network & Traffic Flow
-
+<!-- BEGIN_MERMAID_GRAPH -->
 ```mermaid
 flowchart TB
     classDef external fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
@@ -97,6 +97,7 @@ flowchart TB
     Vol -->|":ro Mount"| Restic
     Restic -->|"Client-Side AES-256"| B2
 ```
+<!-- END_MERMAID_GRAPH -->
 ---
 ### 📐 Architecture Decision Records (ADRs)
 
@@ -215,7 +216,7 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 ## 📊 Network Topology & Port Matrix
 
 The host operating system kernel rules enforce strict port boundaries. Only the WireGuard ingress port is mapped to your perimeter gateway.
-
+<!-- BEGIN_PORT_MATRIX -->
 | Subsystem Component       | Container Port | Host Port | Network Layer  | Boundary / Purpose                                      |
 | :------------------------ | :------------- | :-------- | :------------- | :------------------------------------------------------ |
 | **WireGuard Ingress**     | `51820/udp`    | `51820`   | Layer 4 (UDP)  | Mapped Gateway Cryptographic Entry                      |
@@ -233,13 +234,13 @@ The host operating system kernel rules enforce strict port boundaries. Only the 
 | **Grafana UI**            | `3000/tcp`     | `3000`    | Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer               |
 | **Grafana Loki**          | `3100/tcp`     | —         | Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store)                |
 | **Grafana Alloy**         | `12345/tcp`    | —         | Layer 7 (HTTP) | Internal only (Docker Socket Log Collector)             |
-
+<!-- END_PORT_MATRIX -->
 ---
 
 ## 📂 Storage Architecture & Volume Strategy
 
 To maximize system security and preserve container statelessness, host mount spaces are cleanly partitioned between persistent application databases, ephemeral RAM (`tmpfs`) buffers, and absolute Read-Only data volumes:
-
+<!-- BEGIN_STORAGE_MATRIX -->
 ```text
 /Volume1/
 ├── DockerAppsData/
@@ -255,3 +256,11 @@ To maximize system security and preserve container statelessness, host mount spa
 └── homes/<username>/
     └── songs/               # Media Storage Vault (:ro Read-Only Mount)
 ```
+<!-- END_STORAGE_MATRIX -->
+
+
+<!-- BEGIN_SERVICE_CATALOG -->
+<!-- END_SERVICE_CATALOG -->
+
+<!-- BEGIN_SECURITY_MATRIX -->
+<!-- END_SECURITY_MATRIX -->

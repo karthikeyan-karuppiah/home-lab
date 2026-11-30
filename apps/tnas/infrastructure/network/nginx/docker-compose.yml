@@ -66,6 +66,11 @@ services:
     networks:
       - proxy
 
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator"
+      docs.url: "https://home.lab"
+
 configs:
   npm_http_top:
     file: ./http_top.conf

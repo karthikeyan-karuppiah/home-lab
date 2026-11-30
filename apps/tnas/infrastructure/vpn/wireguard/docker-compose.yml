@@ -26,8 +26,14 @@ services:
         image: ghcr.io/wg-easy/wg-easy
         networks:
             - proxy
+        labels:
+            docs.group: "Edge Ingress, Routing & Identity"
+            docs.summary: "Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing"
+            docs.url: "https://home.lab"
 
 networks:
     proxy:
         external: true
         name: proxy
+
+

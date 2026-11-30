@@ -125,6 +125,11 @@ services:
         limits:
           cpus: '0.25'
           memory: 128M
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider"
+      docs.url: "https://home.lab"
+
 
 # ==============================================================================
 # Configs

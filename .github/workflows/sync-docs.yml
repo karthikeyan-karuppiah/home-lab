@@ -1,0 +1,200 @@
+# Workflow name shown in the GitHub Actions tab
+name: Sync Documentation
+
+# 1. WHEN THIS WORKFLOW RUNS
+on:
+  push:
+    branches:
+      - main        # Run when changes merge into production (including Renovate PRs)
+      - 'docs/**'   # Run on test branches like docs/auto-sync-test
+    paths:
+      # Only trigger if Compose files, this workflow, or the target docs change
+      - 'apps/tnas/**'
+      - '.github/workflows/sync-docs.yml'
+      - 'README.md'
+      - 'ARCHITECTURE.md'
+  # Adds a manual "Run workflow" button inside the GitHub Actions UI
+  workflow_dispatch:
+
+# Grant the workflow permission to push auto-updated docs back to the repository
+permissions:
+  contents: write
+
+jobs:
+  sync-docs:
+    runs-on: ubuntu-latest
+    steps:
+      # Step 1: Clone the repository onto the GitHub Actions runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Step 2: Combine all separate Compose files into one unified configuration
+      - name: Merge Compose files (YAML & Normalized JSON)
+        run: |
+          # Find all docker-compose files under apps/tnas, sort them alphabetically,
+          # and prefix each path with "-f " (e.g., "-f apps/tnas/authelia/docker-compose.yml")
+          FILES=$(find apps/tnas \( -name "docker-compose*.yml" -o -name "docker-compose*.yaml" \) | sort | sed 's/^/-f /')
+
+          # Validate and merge into a single YAML file (used by the Mermaid diagram generator).
+          # --no-interpolate keeps ${SECRET} placeholders intact so CI doesn't fail on missing SOPS secrets.
+          docker compose $FILES config --no-interpolate > /tmp/merged.yml
+
+          # Output the exact same merged config as normalized JSON (easier & safer for jq to parse)
+          docker compose $FILES config --no-interpolate --format json > /tmp/merged.json
+
+      # Step 3: Build the Service Catalog grouped by your custom "docs.group" labels
+      - name: Generate Label-Driven Service Catalog
+        run: |
+          jq -r '
+            # Convert the services object into a list of {key, value} pairs
+            .services | to_entries |
+
+            # Group services together by their "docs.group" label (fallback: "General Services")
+            group_by(.value.labels["docs.group"] // "General Services")[] |
+
+            # Create a Markdown subheading (###) using the first item in each group
+            "### " + (.[0].value.labels["docs.group"] // "General Services") + "\n\n" +
+
+            # Create the Markdown table header
+            "| Service | Image & Tag | Internal URL | Description |\n" +
+            "| :--- | :--- | :--- | :--- |\n" +
+            (
+              # Loop through each service in the group and build a table row
+              map(
+                "| **" + .key + "** | `" + (.value.image // "custom-build") + "` | " +
+                # Turn docs.url into a clickable link if present; otherwise mark "Internal only"
+                (if .value.labels["docs.url"] then "[" + .value.labels["docs.url"] + "](" + .value.labels["docs.url"] + ")" else "Internal only" end) + " | " +
+                # Use docs.summary label if present; otherwise use a generic fallback
+                (.value.labels["docs.summary"] // "Managed container service") + " |"
+              ) | join("\n")
+            ) + "\n"
+          ' /tmp/merged.json > /tmp/service-catalog.md
+
+      # Step 4: Build the Port Mappings and Healthcheck table
+      - name: Generate Port & Healthcheck Matrix
+        run: |
+          {
+            echo "| Service | Ports | Healthcheck |"
+            echo "| :--- | :--- | :--- |"
+            jq -r '
+              .services | to_entries[] |
+              .key as $name |
+              .value as $svc |
+
+              # Format all published ports (handles optional host_ip, published port, target port, and protocol)
+              (
+                if ($svc.ports // []) | length == 0 then "Internal only"
+                else [
+                  $svc.ports[] |
+                  "`" + (if .host_ip then .host_ip + ":" else "" end) +
+                  (.published // "") + ":" + (.target | tostring) + "/" + (.protocol // "tcp") + "`"
+                ] | join("<br>")
+                end
+              ) as $ports |
+
+              # Format the healthcheck command along with interval, timeout, retries, and start_period
+              (
+                if ($svc.healthcheck.test // []) | length == 0 then "None"
+                else
+                  "`" + ($svc.healthcheck.test | join(" ")) + "`" +
+                  (
+                    [
+                      (if $svc.healthcheck.interval then "int: " + $svc.healthcheck.interval else empty end),
+                      (if $svc.healthcheck.timeout then "to: " + $svc.healthcheck.timeout else empty end),
+                      (if $svc.healthcheck.retries then "ret: " + ($svc.healthcheck.retries | tostring) else empty end),
+                      (if $svc.healthcheck.start_period then "start: " + $svc.healthcheck.start_period else empty end)
+                    ] as $meta |
+                    if ($meta | length) > 0 then "<br>*(" + ($meta | join(", ")) + ")*" else "" end
+                  )
+                end
+              ) as $hc |
+
+              # Output the completed Markdown row
+              "| **\($name)** | \($ports) | \($hc) |"
+            ' /tmp/merged.json
+          } > /tmp/port-matrix.md
+
+      # Step 5: Build the Container Security Posture table (CIS benchmark / least-privilege checks)
+      - name: Generate Security Hardening Matrix
+        run: |
+          {
+            echo "| Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |"
+            echo "| :--- | :--- | :--- | :--- | :--- | :--- |"
+            jq -r '
+              .services | to_entries[] |
+              "| **" + .key + "** | `" + (.value.user // "default") + "` | " +
+              (if .value.read_only then "Yes" else "No" end) + " | " +
+              (if .value.privileged then "Yes" else "No" end) + " | " +
+              ((.value.cap_drop // []) | join(", ") | if . == "" then "None" else "`" + . + "`" end) + " | " +
+              ((.value.security_opt // []) | join(", ") | if . == "" then "None" else "`" + . + "`" end) + " |"
+            ' /tmp/merged.json
+          } > /tmp/security-matrix.md
+
+      # Step 6: Build the Storage & Ephemeral RAM (tmpfs) Mounts table
+      - name: Generate Storage & tmpfs Inventory
+        run: |
+          {
+            echo "| Service | Mount Type | Source | Container Target | Mode |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            jq -r '
+              .services | to_entries[] |
+              .key as $name |
+              # List all bind mounts and named volumes (including :ro read-only flags)
+              (
+                (.value.volumes // [])[] |
+                "| **\($name)** | `" + .type + "` | `" + (.source // "ephemeral") + "` | `" + .target + "` | " +
+                (if .read_only then "`ro` (Read-Only)" else "`rw` (Read-Write)" end) + " |"
+              ),
+              # List all in-memory tmpfs mounts (such as Loki RAM buffers)
+              (
+                (.value.tmpfs // [])[] |
+                "| **\($name)** | `tmpfs` | `RAM` | `" + . + "` | `rw` (Ephemeral) |"
+              )
+            ' /tmp/merged.json
+          } > /tmp/storage-matrix.md
+
+      # Step 7: Run the prebuilt Mermaid generator container against the merged Compose YAML
+      # Flags: -f markdown (output Mermaid code block), -p (ports), -n (networks), -v (volumes)
+      - name: Generate Container Mermaid Diagram
+        run: |
+          docker run --rm -v /tmp:/data derlin/docker-compose-viz-mermaid:0.5.0 \
+            /data/merged.yml -f markdown -p -n -v -o /data/mermaid-graph.md
+
+      # Step 8: Splice each generated Markdown snippet between its matching <!-- BEGIN_... --> tags
+      - name: Inject Generated Blocks into Markdown
+        run: |
+          python3 -c '
+          import os, re
+
+          def replace_block(filepath, marker, content_file):
+              # Skip safely if the target file does not exist
+              if not os.path.exists(filepath):
+                  return
+              with open(filepath, "r") as f:
+                  text = f.read()
+              with open(content_file, "r") as f:
+                  new_content = f.read().strip()
+
+              # Match everything between <!-- BEGIN_MARKER --> and <!-- END_MARKER -->
+              pattern = rf"(<!-- BEGIN_{marker} -->).*?(<!-- END_{marker} -->)"
+              updated = re.sub(pattern, rf"\1\n\n{new_content}\n\n\2", text, flags=re.DOTALL)
+
+              with open(filepath, "w") as f:
+                  f.write(updated)
+
+          # Check both README.md and ARCHITECTURE.md for any of the 5 markers
+          for target in ["README.md", "ARCHITECTURE.md"]:
+              replace_block(target, "SERVICE_CATALOG", "/tmp/service-catalog.md")
+              replace_block(target, "PORT_MATRIX", "/tmp/port-matrix.md")
+              replace_block(target, "SECURITY_MATRIX", "/tmp/security-matrix.md")
+              replace_block(target, "STORAGE_MATRIX", "/tmp/storage-matrix.md")
+              replace_block(target, "MERMAID_GRAPH", "/tmp/mermaid-graph.md")
+          '
+
+      # Step 9: Commit and push updated Markdown files back to the current branch
+      # "[skip ci]" prevents this automated commit from triggering a second CI loop
+      - name: Commit Updated Documentation
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "docs: auto-sync service catalog, matrices, and diagrams [skip ci]"
+          file_pattern: "README.md ARCHITECTURE.md"
