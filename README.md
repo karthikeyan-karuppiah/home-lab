@@ -258,16 +258,147 @@ To maximize system security and preserve container statelessness, host mount spa
 
 
 <!-- BEGIN_SERVICE_CATALOG -->
+
+### Edge Ingress, Routing & Identity
+
+| Service | Image & Tag | Internal URL | Description |
+| :--- | :--- | :--- | :--- |
+| **nginx-proxy-manager** | `jc21/nginx-proxy-manager:latest` | [https://home.lab](https://home.lab) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
+| **redis** | `redis:7-alpine` | [https://home.lab](https://home.lab) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
+| **wg-easy** | `ghcr.io/wg-easy/wg-easy` | [https://home.lab](https://home.lab) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
+
+### General Services
+
+| Service | Image & Tag | Internal URL | Description |
+| :--- | :--- | :--- | :--- |
+| **alloy** | `grafana/alloy:v1.5.1` | Internal only | Managed container service |
+| **authelia** | `authelia/authelia:4.39` | Internal only | Managed container service |
+| **blocky** | `ghcr.io/0xerr0r/blocky:v0.36.0` | Internal only | Managed container service |
+| **grafana** | `grafana/grafana-oss:latest` | Internal only | Managed container service |
+| **loki** | `grafana/loki:3.3.2` | Internal only | Managed container service |
+| **navidrome** | `deluan/navidrome:0.64.2` | Internal only | Managed container service |
+| **prometheus** | `prom/prometheus:latest` | Internal only | Managed container service |
+| **renovate** | `renovate/renovate:44.239.1` | Internal only | Managed container service |
+
 <!-- END_SERVICE_CATALOG -->
 
 <!-- BEGIN_PORT_MATRIX -->
+
+| Service | Ports | Healthcheck |
+| :--- | :--- | :--- |
+| **alloy** | Internal only | None |
+| **authelia** | Internal only | `CMD wget --no-verbose --tries=1 --spider http://localhost:9091/api/health`<br>*(int: 15s, to: 5s, ret: 10, start: 40s)* |
+| **blocky** | `53:53/udp`<br>`53:53/tcp` | None |
+| **grafana** | Internal only | None |
+| **loki** | Internal only | None |
+| **navidrome** | Internal only | None |
+| **nginx-proxy-manager** | `8080:80/tcp`<br>`8443:443/tcp` | None |
+| **prometheus** | Internal only | None |
+| **redis** | Internal only | `CMD redis-cli ping`<br>*(int: 10s, to: 3s, ret: 5, start: 10s)* |
+| **renovate** | Internal only | None |
+| **wg-easy** | `51820:51820/udp` | None |
+
 <!-- END_PORT_MATRIX -->
 
 <!-- BEGIN_SECURITY_MATRIX -->
+
+| Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **authelia** | `default` | No | No | None | `no-new-privileges:true` |
+| **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **nginx-proxy-manager** | `default` | No | No | None | None |
+| **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **redis** | `default` | No | No | None | `no-new-privileges:true` |
+| **renovate** | `0:0` | No | No | None | None |
+| **wg-easy** | `default` | No | No | None | None |
+
 <!-- END_SECURITY_MATRIX -->
 
 <!-- BEGIN_STORAGE_MATRIX -->
+
+| Service | Mount Type | Source | Container Target | Mode |
+| :--- | :--- | :--- | :--- | :--- |
+| **alloy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
+| **alloy** | `bind` | `/var/lib/docker/containers` | `/var/lib/docker/containers` | `ro` (Read-Only) |
+| **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
+| **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
+| **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
+| **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
+| **grafana** | `bind` | `/Volume1/DockerAppsData/grafana` | `/var/lib/grafana` | `rw` (Read-Write) |
+| **grafana** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **grafana** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
+| **loki** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **loki** | `tmpfs` | `RAM` | `/loki:size=256M` | `rw` (Ephemeral) |
+| **navidrome** | `bind` | `/Volume1/DockerAppsData/navidrome/data` | `/data` | `rw` (Read-Write) |
+| **navidrome** | `bind` | `/Volume1/homes/carthy_k/songs` | `/music` | `ro` (Read-Only) |
+| **navidrome** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data` | `/data` | `rw` (Read-Write) |
+| **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `rw` (Read-Write) |
+| **prometheus** | `bind` | `./prometheus.yml` | `/etc/prometheus/prometheus.yml` | `ro` (Read-Only) |
+| **prometheus** | `bind` | `/Volume1/DockerAppsData/prometheus/data` | `/prometheus` | `rw` (Read-Write) |
+| **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **redis** | `bind` | `/Volume1/DockerAppsData/authelia/redis` | `/data` | `rw` (Read-Write) |
+| **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
+| **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
+
 <!-- END_STORAGE_MATRIX -->
 
 <!-- BEGIN_MERMAID_GRAPH -->
+
+```mermaid
+%%{init: {'theme': 'default'}}%%
+flowchart TB
+  Vvarrundockersock{{"/var/run/docker.sock"}} -. "/var/run/docker.sock" .-x alloy
+  Vvarlibdockercontainers{{/var/lib/docker/containers}} -. /var/lib/docker/containers .-x alloy
+  VVolume1DockerAppsDatanginxproxydatalogs{{/Volume1/DockerAppsData/nginx-proxy/data/logs}} -. /var/log/npm .-x alloy
+  VVolume1DockerAppsDataautheliaconfig{{/Volume1/DockerAppsData/authelia/config}} x-. /config .-x authelia
+  Vconfigyml{{"./config.yml"}} -. "/app/config.yml" .-x blocky
+  VVolume1DockerAppsDatagrafana{{/Volume1/DockerAppsData/grafana}} x-. /var/lib/grafana .-x grafana
+  VVolume1DockerAppsDatanavidromedata{{/Volume1/DockerAppsData/navidrome/data}} x-. /data .-x navidrome
+  VVolume1homescarthyksongs{{/Volume1/homes/carthy_k/songs}} -. /music .-x navidrome
+  VVolume1DockerAppsDatanginxproxydata{{/Volume1/DockerAppsData/nginx-proxy/data}} x-. /data .-x nginxproxymanager[nginx-proxy-manager]
+  VVolume1DockerAppsDatanginxproxyletsencrypt{{/Volume1/DockerAppsData/nginx-proxy/letsencrypt}} x-. /etc/letsencrypt .-x nginxproxymanager
+  Vprometheusyml{{"./prometheus.yml"}} -. "/etc/prometheus/prometheus.yml" .-x prometheus
+  VVolume1DockerAppsDataprometheusdata{{/Volume1/DockerAppsData/prometheus/data}} x-. /prometheus .-x prometheus
+  VVolume1DockerAppsDataautheliaredis{{/Volume1/DockerAppsData/authelia/redis}} x-. /data .-x redis[(redis)]
+  VVolume1homesusernamerenovatecache{{"/Volume1/homes/<username>/renovate/cache"}} x-. /usr/src/app/tmp .-x renovate
+  VVolume1DockerAppsDataWireguard{{/Volume1/DockerAppsData/Wireguard}} x-. /etc/wireguard .-x wgeasy[wg-easy]
+  alloy --> loki
+  authelia --> redis
+  grafana --> loki
+  grafana --> prometheus
+  P0((53)) -.-> blocky
+  P1((8080)) -. 80 .-> nginxproxymanager
+  P2((8443)) -. 443 .-> nginxproxymanager
+  P3((51820)) -.-> wgeasy
+  alloy -.- default[/default/]
+  blocky -.- default
+  grafana -.- default
+  loki -.- default
+  prometheus -.- default
+  renovate -.- default
+  authelia -.- autheliainternal[/authelia-internal/]
+  redis -.- autheliainternal
+  authelia -.- proxy[/proxy/]
+  blocky -.- proxy
+  grafana -.- proxy
+  navidrome -.- proxy
+  nginxproxymanager -.- proxy
+  prometheus -.- proxy
+  wgeasy -.- proxy
+
+  classDef volumes fill:#fdfae4,stroke:#867a22
+  class Vvarrundockersock,Vvarlibdockercontainers,VVolume1DockerAppsDatanginxproxydatalogs,VVolume1DockerAppsDataautheliaconfig,Vconfigyml,VVolume1DockerAppsDatagrafana,VVolume1DockerAppsDatanavidromedata,VVolume1homescarthyksongs,VVolume1DockerAppsDatanginxproxydata,VVolume1DockerAppsDatanginxproxyletsencrypt,Vprometheusyml,VVolume1DockerAppsDataprometheusdata,VVolume1DockerAppsDataautheliaredis,VVolume1homesusernamerenovatecache,VVolume1DockerAppsDataWireguard volumes
+  classDef ports fill:#f8f8f8,stroke:#ccc
+  class P0,P1,P2,P3 ports
+  classDef nets fill:#fbfff7,stroke:#8bc34a
+  class default,autheliainternal,proxy nets
+```
+
 <!-- END_MERMAID_GRAPH -->
