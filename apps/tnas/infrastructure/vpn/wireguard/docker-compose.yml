@@ -26,8 +26,18 @@ services:
         image: ghcr.io/wg-easy/wg-easy
         networks:
             - proxy
+        labels:
+            docs.group: "Edge Ingress, Routing & Identity"
+            docs.summary: "Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing"
+            docs.url: "https://wg.home.lab:8443"
+            docs.name: "WireGuard VPN"
+            docs.internal_ports: "51821/tcp"
+            docs.port.51820: "Layer 4 (UDP) | Mapped Gateway Cryptographic Entry"
+            docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
 
 networks:
     proxy:
         external: true
         name: proxy
+
+

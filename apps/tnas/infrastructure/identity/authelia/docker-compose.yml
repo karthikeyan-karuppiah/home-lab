@@ -84,6 +84,15 @@ services:
           cpus: '0.50'
           memory: 256M
 
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider"
+      docs.url: "https://auth.home.lab:8443"
+      docs.name: "Authelia"
+      docs.internal_ports: "9091/tcp"
+      docs.port.9091: "Layer 7 (HTTP) | Internal only (reached via NPM)"
+
+
   # --------------------------------------------------------------------------
   # Redis - Session Storage
   # --------------------------------------------------------------------------
@@ -125,6 +134,13 @@ services:
         limits:
           cpus: '0.25'
           memory: 128M
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Micro-segmented session store on isolated authelia-internal network"
+      docs.name: "Authelia Redis"
+      docs.internal_ports: "6379/tcp"
+      docs.port.6379: "Layer 7 (TCP) | Internal only (authelia-internal isolated network)"
+
 
 # ==============================================================================
 # Configs

@@ -66,6 +66,17 @@ services:
     networks:
       - proxy
 
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator"
+      docs.url: "https://npm.home.lab:8443"
+      docs.name: "Nginx Proxy Manager"
+      docs.internal_ports: "81/tcp"
+      docs.port.80: "Layer 7 (HTTP) | Local Hostname Routing Engine"
+      docs.port.81: "Layer 7 (HTTP) | Internal Proxy Rules Configuration"
+      docs.port.443: "Layer 7 (HTTPS) | Mapped for Local SSL Security Layers"
+
+
 configs:
   npm_http_top:
     file: ./http_top.conf

@@ -38,6 +38,15 @@ services:
       # Shared music assets collection mounted Read-Only (:ro)
       - /Volume1/homes/carthy_k/songs:/music:ro
 
+    labels:
+      docs.group: "Network & Media Core"
+      docs.summary: "Subsonic/Madsonic compliant private music streaming server with Authelia SSO"
+      docs.url: "https://music.home.lab:8443"
+      docs.name: "Navidrome Engine"
+      docs.internal_ports: "4533/tcp"
+      docs.port.4533: "Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO)"
+
+
     tmpfs:
       # Ephemeral memory locations supporting required write structures under read-only roots
       - /tmp

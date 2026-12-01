@@ -1,0 +1,273 @@
+# Workflow name displayed in the GitHub Actions tab
+name: Sync Documentation
+
+# ==============================================================================
+# 1. TRIGGERS: Define when this automation runs
+# ==============================================================================
+on:
+  push:
+    branches:
+      - main        # Run when PRs (including Renovate) merge into main
+      - 'docs/**'   # Run on test branches like docs/auto-sync-test
+    paths:
+      # Only trigger when Compose definitions, this workflow, or target docs change
+      - 'apps/tnas/**'
+      - '.github/workflows/sync-docs.yml'
+      - 'README.md'
+      - 'ARCHITECTURE.md'
+  # Adds a manual "Run workflow" button in the GitHub Actions UI
+  workflow_dispatch:
+
+# Grant the runner permission to commit updated docs back to the repository
+permissions:
+  contents: write
+
+jobs:
+  sync-docs:
+    runs-on: ubuntu-latest
+    steps:
+      # ------------------------------------------------------------------------
+      # STEP 1: Check out the repository files onto the GitHub Actions runner
+      # ------------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ------------------------------------------------------------------------
+      # STEP 2: Merge all Compose files into a single normalized JSON file
+      # ------------------------------------------------------------------------
+      - name: Merge Compose files (Normalized JSON)
+        run: |
+          # Find all docker-compose files under apps/tnas, sort them alphabetically,
+          # and prepend "-f " to each path so docker compose can merge them.
+          FILES=$(find apps/tnas \( -name "docker-compose*.yml" -o -name "docker-compose*.yaml" \) | sort | sed 's/^/-f /')
+
+          # Export the merged configuration as strict JSON.
+          # --no-interpolate keeps ${SECRET} placeholders intact so CI does not fail on SOPS secrets.
+          # --no-path-resolution keeps relative paths like ./config.yml clean instead of runner paths.
+          docker compose $FILES config --no-interpolate --no-path-resolution --format json > /tmp/merged.json
+
+      # ------------------------------------------------------------------------
+      # STEP 3: Generate the Service Catalog grouped by "docs.group" labels
+      # ------------------------------------------------------------------------
+      - name: Generate Label-Driven Service Catalog
+        run: |
+          jq -r '
+            # Helper function: Docker Compose allows labels as either a map
+            # (key: value) or a list ("KEY=VALUE"). This normalizes both into a map
+            # so jq never fails with "Cannot index array with string".
+            def norm_labels:
+              if . == null then {}
+              elif type == "array" then
+                map(capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}) | add // {}
+              else .
+              end;
+
+            # Convert the services object into a list and attach normalized labels
+            .services | to_entries |
+            map(. + {norm: (.value.labels | norm_labels)}) |
+
+            # Group services by their "docs.group" label (default: "General Services")
+            group_by(.norm["docs.group"] // "General Services")[] |
+
+            # Print a Markdown subheading (###) using the first item in each group
+            "### " + (.[0].norm["docs.group"] // "General Services") + "\n\n" +
+
+            # Print the Markdown table header
+            "| Service | Image & Tag | Internal URL | Description |\n" +
+            "| :--- | :--- | :--- | :--- |\n" +
+            (
+              # Loop over every service in this group and format one table row
+              map(
+                "| **" + .key + "** | `" + (.value.image // "custom-build") + "` | " +
+                # Render docs.url as a clickable link if defined, otherwise "Internal only"
+                (if .norm["docs.url"] then "[" + .norm["docs.url"] + "](" + .norm["docs.url"] + ")" else "Internal only" end) + " | " +
+                # Render docs.summary if defined, otherwise a generic fallback
+                (.norm["docs.summary"] // "Managed container service") + " |"
+              ) | join("\n")
+            ) + "\n"
+          ' /tmp/merged.json > /tmp/service-catalog.md
+
+      # ------------------------------------------------------------------------
+      # STEP 4: Generate the 5-column Network Topology & Port Matrix
+      # ------------------------------------------------------------------------
+      - name: Generate Port Matrix
+        run: |
+          {
+            echo "| Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            jq -r '
+              def norm_labels:
+                if . == null then {}
+                elif type == "array" then
+                  map(capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}) | add // {}
+                else .
+                end;
+
+              .services | to_entries[] |
+              .key as $key |
+              (.value.labels | norm_labels) as $lbl |
+              ($lbl["docs.name"] // $key) as $comp |
+
+              # 1. Output rows for all published host ports in Compose
+              (
+                (.value.ports // [])[] |
+                (.target | tostring) as $t |
+                (.protocol // "tcp") as $proto |
+                ($lbl["docs.port." + $t] // "") as $meta |
+                (if $meta != "" then ($meta | split("|")[0] | gsub("^ +| +$"; ""))
+                  elif $proto == "udp" then "Layer 4 (UDP)"
+                  else "Layer 7 (HTTP)" end) as $layer |
+                (if $meta != "" and ($meta | split("|") | length) > 1 then ($meta | split("|")[1] | gsub("^ +| +$"; ""))
+                  else "Mapped Host Service" end) as $purpose |
+                "| **\($comp)** | `\($t)/\($proto)` | `\(.published)` | \($layer) | \($purpose) |"
+              ),
+
+              # 2. Output rows for unmapped internal ports declared via docs.internal_ports
+              (
+                (($lbl["docs.internal_ports"] // "") | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != "")))[] |
+                split("/") as $p |
+                $p[0] as $t |
+                ($p[1] // "tcp") as $proto |
+                ($lbl["docs.port." + $t] // "") as $meta |
+                (if $meta != "" then ($meta | split("|")[0] | gsub("^ +| +$"; ""))
+                  else "Layer 7 (HTTP)" end) as $layer |
+                (if $meta != "" and ($meta | split("|") | length) > 1 then ($meta | split("|")[1] | gsub("^ +| +$"; ""))
+                  else "Internal only" end) as $purpose |
+                "| **\($comp)** | `\($t)/\($proto)` | — | \($layer) | \($purpose) |"
+              )
+            ' /tmp/merged.json
+          } > /tmp/port-matrix.md
+
+      # ------------------------------------------------------------------------
+      # STEP 5: Generate the Container Security Posture table
+      # ------------------------------------------------------------------------
+      - name: Generate Security Hardening Matrix
+        run: |
+          {
+            echo "| Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |"
+            echo "| :--- | :--- | :--- | :--- | :--- | :--- |"
+            jq -r '
+              .services | to_entries[] |
+              "| **" + .key + "** | `" + (.value.user // "default") + "` | " +
+              (if .value.read_only then "Yes" else "No" end) + " | " +
+              (if .value.privileged then "Yes" else "No" end) + " | " +
+              ((.value.cap_drop // []) | join(", ") | if . == "" then "None" else "`" + . + "`" end) + " | " +
+              ((.value.security_opt // []) | join(", ") | if . == "" then "None" else "`" + . + "`" end) + " |"
+            ' /tmp/merged.json
+          } > /tmp/security-matrix.md
+
+      # ------------------------------------------------------------------------
+      # STEP 6: Generate the Persistent Storage & Ephemeral RAM (tmpfs) table
+      # ------------------------------------------------------------------------
+      - name: Generate Storage & tmpfs Inventory
+        run: |
+          {
+            echo "| Service | Mount Type | Source | Container Target | Mode |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
+            jq -r '
+              .services | to_entries[] |
+              .key as $name |
+              # List all bind mounts and named volumes (including :ro read-only flags)
+              (
+                (.value.volumes // [])[] |
+                "| **\($name)** | `" + .type + "` | `" + (.source // "ephemeral") + "` | `" + .target + "` | " +
+                (if .read_only then "`ro` (Read-Only)" else "`rw` (Read-Write)" end) + " |"
+              ),
+              # List all in-memory tmpfs mounts (such as Loki RAM buffers)
+              (
+                (.value.tmpfs // [])[] |
+                "| **\($name)** | `tmpfs` | `RAM` | `" + . + "` | `rw` (Ephemeral) |"
+              )
+            ' /tmp/merged.json
+          } > /tmp/storage-matrix.md
+
+      # ------------------------------------------------------------------------
+      # STEP 7: Inject headings, context, and tables between <!-- BEGIN_... --> tags
+      # ------------------------------------------------------------------------
+      - name: Inject Generated Blocks into Markdown
+        run: |
+          python3 -c '
+          import os, re
+
+          def replace_block(filepath, marker, content_file, header=""):
+              # Safely skip if the Markdown file does not exist
+              if not os.path.exists(filepath):
+                  return
+              with open(filepath, "r") as f:
+                  text = f.read()
+              with open(content_file, "r") as f:
+                  table = f.read().strip()
+
+              # Combine optional section heading/intro with the generated table
+              full_block = f"{header.strip()}\n\n{table}".strip() if header else table
+
+              # Match the opening comment, everything inside, and the closing comment
+              pattern = rf"(<!-- BEGIN_{marker} -->).*?(<!-- END_{marker} -->)"
+              updated = re.sub(pattern, rf"\1\n\n{full_block}\n\n\2", text, flags=re.DOTALL)
+
+              with open(filepath, "w") as f:
+                  f.write(updated)
+
+          # Define headings and explanatory text for each auto-generated section
+          sections = [
+              (
+                  "SERVICE_CATALOG",
+                  "/tmp/service-catalog.md",
+                  """## 🛠 Service Catalog & Specifications
+
+          All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**."""
+              ),
+              (
+                  "PORT_MATRIX",
+                  "/tmp/port-matrix.md",
+                  """## 📊 Network Topology & Port Matrix
+
+          The host kernel enforces strict port boundaries. Only the WireGuard ingress port (`51820/udp`) is exposed to the public internet—all other services sit behind the VPN tunnel or on internal bridge networks.
+
+          <details>
+          <summary>Click to expand live port mappings & healthchecks</summary>"""
+              ),
+              (
+                  "SECURITY_MATRIX",
+                  "/tmp/security-matrix.md",
+                  """## 🔒 Container Security Posture
+
+          Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-lint`) prior to merge. The table below reflects live privilege, capability-drop, and read-only root filesystem settings.
+
+          <details>
+          <summary>Click to view runtime hardening & capability flags</summary>"""
+              ),
+              (
+                  "STORAGE_MATRIX",
+                  "/tmp/storage-matrix.md",
+                  """## 📂 Storage & Ephemeral RAM Strategy
+
+          Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are mounted read-only (`:ro`), and high-churn logs are buffered in ephemeral RAM (`tmpfs`) to prevent NAS disk wear.
+
+          <details>
+          <summary>Click to view persistent mounts & tmpfs buffers</summary>"""
+              ),
+          ]
+
+          for target in ["README.md", "ARCHITECTURE.md"]:
+              for marker, path, hdr in sections:
+                  # Close the <details> wrapper if the header opened one
+                  suffix = "\n\n</details>" if "<details>" in hdr else ""
+                  replace_block(target, marker, path, hdr)
+                  if suffix and os.path.exists(target):
+                      with open(target, "r") as f:
+                          txt = f.read()
+                      txt = txt.replace(f"\n\n<!-- END_{marker} -->", f"{suffix}\n\n<!-- END_{marker} -->")
+                      with open(target, "w") as f:
+                          f.write(txt)
+          '
+
+      # ------------------------------------------------------------------------
+      # STEP 8: Commit and push updated Markdown files back to the branch
+      # "[skip ci]" prevents this bot commit from triggering an infinite CI loop
+      # ------------------------------------------------------------------------
+      - name: Commit Updated Documentation
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "docs: auto-sync service catalog and matrices [skip ci]"
+          file_pattern: "README.md ARCHITECTURE.md"

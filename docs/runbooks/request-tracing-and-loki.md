@@ -123,3 +123,6 @@ curl -k -I -H "X-Request-ID: custom-trace-01" https://home.lab | grep -i x-reque
   ```logql
   {container="nginx-proxy-manager"} | json | status >= 400 or request_time > 0.5
   ```
+
+### Reference
+https://blog.holtzweb.com/posts/grafana-alloy-loki-docker-monitoring-and-alerts/

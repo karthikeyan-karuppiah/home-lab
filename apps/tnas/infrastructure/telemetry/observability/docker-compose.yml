@@ -55,6 +55,15 @@ services:
           cpus: '0.50'
           memory: 512M
 
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Time-series metrics engine evaluating infrastructure health and SLO burn rates"
+      docs.url: "https://prometheus.home.lab:8443"
+      docs.name: "Prometheus Metrics"
+      docs.internal_ports: "9090/tcp"
+      docs.port.9090: "Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine"
+
+
   # --------------------------------------------------------------------------
   # Grafana - Unified Metrics & Log Visualization UI
   # --------------------------------------------------------------------------
@@ -105,6 +114,15 @@ services:
           cpus: '0.50'
           memory: 512M
 
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces"
+      docs.url: "https://grafana.home.lab:8443"
+      docs.name: "Grafana UI"
+      docs.internal_ports: "3000/tcp"
+      docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"
+
+
   # --------------------------------------------------------------------------
   # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
   # --------------------------------------------------------------------------
@@ -144,6 +162,14 @@ services:
           # CL-0026: Sized to accommodate the 256M tmpfs log buffer plus ingestion overhead
           cpus: '0.50'
           memory: 512M
+
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear"
+      docs.name: "Grafana Loki"
+      docs.internal_ports: "3100/tcp"
+      docs.port.3100: "Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store)"
+
 
   # --------------------------------------------------------------------------
   # Grafana Alloy - Docker Container & NPM Trace Log Collector
@@ -199,6 +225,14 @@ services:
           # CL-0026: Lightweight log tailing ceiling
           cpus: '0.25'
           memory: 256M
+
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket"
+      docs.name: "Grafana Alloy"
+      docs.internal_ports: "12345/tcp"
+      docs.port.12345: "Layer 7 (HTTP) | Internal only (Docker Socket Log Collector)"
+
 
 # ==============================================================================
 # Networks
