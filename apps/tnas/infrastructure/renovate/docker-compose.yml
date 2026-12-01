@@ -101,6 +101,10 @@ services:
       # If a previous run is still going, skip this one
       cd.doco.job.skip_running: "true"
 
+      # --- documentation metadata ---
+      docs.group: "GitOps & CI/CD Automation"
+      docs.summary: "Scheduled daily dependency update bot tracking Docker image tags and GitHub Actions"
+
 # ---------------------------------------------------------------
 # Secret definition
 # ---------------------------------------------------------------

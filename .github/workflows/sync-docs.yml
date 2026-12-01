@@ -88,48 +88,53 @@ jobs:
           ' /tmp/merged.json > /tmp/service-catalog.md
 
       # ------------------------------------------------------------------------
-      # STEP 4: Generate the Port Mappings and Healthcheck table
+      # STEP 4: Generate the 5-column Network Topology & Port Matrix
       # ------------------------------------------------------------------------
-      - name: Generate Port & Healthcheck Matrix
+      - name: Generate Port Matrix
         run: |
           {
-            echo "| Service | Ports | Healthcheck |"
-            echo "| :--- | :--- | :--- |"
+            echo "| Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |"
+            echo "| :--- | :--- | :--- | :--- | :--- |"
             jq -r '
+              def norm_labels:
+                if . == null then {}
+                elif type == "array" then
+                  map(capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}) | add // {}
+                else .
+                end;
+
               .services | to_entries[] |
-              .key as $name |
-              .value as $svc |
+              .key as $key |
+              (.value.labels | norm_labels) as $lbl |
+              ($lbl["docs.name"] // $key) as $comp |
 
-              # Format published ports (supports optional host_ip, published, target, protocol)
+              # 1. Output rows for all published host ports in Compose
               (
-                if ($svc.ports // []) | length == 0 then "Internal only"
-                else [
-                  $svc.ports[] |
-                  "`" + (if .host_ip then .host_ip + ":" else "" end) +
-                  (.published // "") + ":" + (.target | tostring) + "/" + (.protocol // "tcp") + "`"
-                ] | join("<br>")
-                end
-              ) as $ports |
+                (.value.ports // [])[] |
+                (.target | tostring) as $t |
+                (.protocol // "tcp") as $proto |
+                ($lbl["docs.port." + $t] // "") as $meta |
+                (if $meta != "" then ($meta | split("|")[0] | gsub("^ +| +$"; ""))
+                  elif $proto == "udp" then "Layer 4 (UDP)"
+                  else "Layer 7 (HTTP)" end) as $layer |
+                (if $meta != "" and ($meta | split("|") | length) > 1 then ($meta | split("|")[1] | gsub("^ +| +$"; ""))
+                  else "Mapped Host Service" end) as $purpose |
+                "| **\($comp)** | `\($t)/\($proto)` | `\(.published)` | \($layer) | \($purpose) |"
+              ),
 
-              # Format the healthcheck command plus interval, timeout, retries, start_period
+              # 2. Output rows for unmapped internal ports declared via docs.internal_ports
               (
-                if ($svc.healthcheck.test // []) | length == 0 then "None"
-                else
-                  "`" + ($svc.healthcheck.test | join(" ")) + "`" +
-                  (
-                    [
-                      (if $svc.healthcheck.interval then "int: " + $svc.healthcheck.interval else empty end),
-                      (if $svc.healthcheck.timeout then "to: " + $svc.healthcheck.timeout else empty end),
-                      (if $svc.healthcheck.retries then "ret: " + ($svc.healthcheck.retries | tostring) else empty end),
-                      (if $svc.healthcheck.start_period then "start: " + $svc.healthcheck.start_period else empty end)
-                    ] as $meta |
-                    if ($meta | length) > 0 then "<br>*(" + ($meta | join(", ")) + ")*" else "" end
-                  )
-                end
-              ) as $hc |
-
-              # Print the Markdown table row
-              "| **\($name)** | \($ports) | \($hc) |"
+                (($lbl["docs.internal_ports"] // "") | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != "")))[] |
+                split("/") as $p |
+                $p[0] as $t |
+                ($p[1] // "tcp") as $proto |
+                ($lbl["docs.port." + $t] // "") as $meta |
+                (if $meta != "" then ($meta | split("|")[0] | gsub("^ +| +$"; ""))
+                  else "Layer 7 (HTTP)" end) as $layer |
+                (if $meta != "" and ($meta | split("|") | length) > 1 then ($meta | split("|")[1] | gsub("^ +| +$"; ""))
+                  else "Internal only" end) as $purpose |
+                "| **\($comp)** | `\($t)/\($proto)` | — | \($layer) | \($purpose) |"
+              )
             ' /tmp/merged.json
           } > /tmp/port-matrix.md
 

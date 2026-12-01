@@ -51,6 +51,11 @@ services:
       - "cd.doco.image.policy=v0.30.0"
       - "docs.group=Network & Media Core"
       - "docs.summary=Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH"
+      - "docs.name=Blocky DNS Proxy"
+      - "docs.internal_ports=4000/tcp"
+      - "docs.port.53=Layer 4 (UDP/TCP) | Internal Network Resolution Ingress"
+      - "docs.port.4000=Layer 7 (HTTP) | Health Check / Telemetry Endpoint"
+
 
     deploy:
       resources:
