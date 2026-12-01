@@ -11,6 +11,9 @@ workflows:
         - 'amannn/action-semantic-pull-request@v5'
     '.github/workflows/release.yaml':
         - 'googleapis/release-please-action@v4.4.1'
+    '.github/workflows/sync-docs.yml':
+        - 'actions/checkout@v4.4.0'
+        - 'stefanzweifel/git-auto-commit-action@v5.2.0'
 dependencies:
     'actions/cache@9255dc7a253b0ccc959486e2bca901246202afeb':
         ref: 'v5.0.1'
@@ -69,3 +72,8 @@ dependencies:
             - 'aquasecurity/setup-trivy@v0.3.1'
             - 'hadolint/hadolint-action@v3.5.0'
             - 'ibiqlik/action-yamllint@v3.1.1'
+    'stefanzweifel/git-auto-commit-action@v5.2.0':
+        ref: 'v5.2.0'
+        commit: 'sha1-b863ae1933cb653a53c021fe36dbb774e1fb9403'
+        owner_id: 1080923
+        repo_id: 191163758

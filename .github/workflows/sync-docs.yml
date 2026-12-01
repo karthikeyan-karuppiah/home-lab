@@ -30,7 +30,7 @@ jobs:
       # STEP 1: Check out the repository files onto the GitHub Actions runner
       # ------------------------------------------------------------------------
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
 
       # ------------------------------------------------------------------------
       # STEP 2: Merge all Compose files into a single normalized JSON file
@@ -267,7 +267,7 @@ jobs:
       # "[skip ci]" prevents this bot commit from triggering an infinite CI loop
       # ------------------------------------------------------------------------
       - name: Commit Updated Documentation
-        uses: stefanzweifel/git-auto-commit-action@v5
+        uses: stefanzweifel/git-auto-commit-action@v5.2.0
         with:
           commit_message: "docs: auto-sync service catalog and matrices [skip ci]"
           file_pattern: "README.md ARCHITECTURE.md"
