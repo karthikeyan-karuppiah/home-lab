@@ -1,5 +1,44 @@
 # Changelog
 
+## [1.7.1](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.0...v1.7.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ci:** normalize array-style compose labels in docs sync workflow ([44140ec](https://github.com/karthikeyan-karuppiah/home-lab/commit/44140ec5af3a0f94e84a171f4bb0c09932141a98))
+* **ci:** use -f TEXT for raw mermaid output in docker-compose-viz-mermaid ([4af1d4c](https://github.com/karthikeyan-karuppiah/home-lab/commit/4af1d4c3f4c4fe5d28497d03931fe25110ad5fff))
+* **ci:** use valid docker-compose-viz-mermaid:1 image tag and remove duplicate command ([29fc7c3](https://github.com/karthikeyan-karuppiah/home-lab/commit/29fc7c325d7b650aabc369eeb0bd84c66b523b19))
+* **ci:** wrap generated mermaid output in fenced code block ([c3010a2](https://github.com/karthikeyan-karuppiah/home-lab/commit/c3010a28e99d84a7f2462b4b9e1b54005ed69c4b))
+* Correct the pin version for npm ([717f9bb](https://github.com/karthikeyan-karuppiah/home-lab/commit/717f9bbaa86706b5b9fd6dc901541db78ce7c5f4))
+* **deps:** pin core container images to SHA256 digests ([6a9e539](https://github.com/karthikeyan-karuppiah/home-lab/commit/6a9e53950bfaf44a287169b89da2ba347963bd07))
+* **docs:** resolve compose path expansion, mermaid fencing, and service labels ([512612a](https://github.com/karthikeyan-karuppiah/home-lab/commit/512612a317cc9ed6bd6b2b3ca40eb18d448438cd))
+* **docs:** resolve compose path expansion, mermaid fencing, and service labels ([7a19425](https://github.com/karthikeyan-karuppiah/home-lab/commit/7a194257ded81c32b3b66bbb9d5a839b02ce04aa))
+* the actions lock ([f5ef8a2](https://github.com/karthikeyan-karuppiah/home-lab/commit/f5ef8a27c50b021466350c16ed109d6cd00cb30e))
+
+
+### Documentation
+
+* add service catalog metadata labels to blocky compose config ([9abb445](https://github.com/karthikeyan-karuppiah/home-lab/commit/9abb44588305f21b561bade199198048a1682730))
+* auto-sync service catalog and matrices [skip ci] ([e0e3f8e](https://github.com/karthikeyan-karuppiah/home-lab/commit/e0e3f8e03d61ed082b1097d95508d0e579d7095a))
+* auto-sync service catalog and matrices [skip ci] ([7a6a4da](https://github.com/karthikeyan-karuppiah/home-lab/commit/7a6a4dad57141514319efa4d3157ff351b539f2d))
+* auto-sync service catalog and matrices [skip ci] ([327a57e](https://github.com/karthikeyan-karuppiah/home-lab/commit/327a57ea3c06d2bc311f68d539ae87afae68d6b1))
+* auto-sync service catalog and matrices [skip ci] ([e22f40a](https://github.com/karthikeyan-karuppiah/home-lab/commit/e22f40ae4ae7df86e9ccd890e68fde73988fc725))
+* auto-sync service catalog and matrices [skip ci] ([5b1867f](https://github.com/karthikeyan-karuppiah/home-lab/commit/5b1867fbcd08633db8997452b1245b3054841f88))
+* auto-sync service catalog and matrices [skip ci] ([a6c0195](https://github.com/karthikeyan-karuppiah/home-lab/commit/a6c0195967d713f1fb6b535a446fbc84735dac74))
+* auto-sync service catalog, matrices, and diagrams [skip ci] ([83ba323](https://github.com/karthikeyan-karuppiah/home-lab/commit/83ba323bf7e65b1d3f08fc7b0e717524b724b17b))
+* auto-sync service catalog, matrices, and diagrams [skip ci] ([2071961](https://github.com/karthikeyan-karuppiah/home-lab/commit/2071961ca3144f4e6a505ee4c0413f9a1a372371))
+* auto-sync service catalog, matrices, and diagrams [skip ci] ([a337ae7](https://github.com/karthikeyan-karuppiah/home-lab/commit/a337ae71bad9023367185395d83e92f750021a32))
+* auto-sync service catalog, matrices, and diagrams [skip ci] ([a179671](https://github.com/karthikeyan-karuppiah/home-lab/commit/a17967108ccbe59772b5ad67e68758bcfcf5482c))
+* **ci:** include section headings, context, and collapsible wrappers in doc sync ([8926931](https://github.com/karthikeyan-karuppiah/home-lab/commit/8926931484e79cd24242350f91c65e6b1899b890))
+* **docker:** add port topology metadata labels and 5-column port matrix generator ([7d3e5ef](https://github.com/karthikeyan-karuppiah/home-lab/commit/7d3e5ef65d49b79df41baa717b81fc5b7cb204b4))
+* test automated compose documentation sync ([ed6af38](https://github.com/karthikeyan-karuppiah/home-lab/commit/ed6af38a447251b1e92b12720c94ebe35d80fb68))
+
+
+### Miscellaneous Chores
+
+* **deps:** pin dependencies ([c6b400b](https://github.com/karthikeyan-karuppiah/home-lab/commit/c6b400b6703ca9db0200714921ed110e054559c4))
+* **deps:** pin dependencies ([4cd59cc](https://github.com/karthikeyan-karuppiah/home-lab/commit/4cd59cca33ed7296f573006f950b93d4d17a491a))
+
 ## [1.7.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.6.0...v1.7.0) (2026-11-30)
 
 
