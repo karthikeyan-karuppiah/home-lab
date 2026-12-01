@@ -167,32 +167,32 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **authelia** | `authelia/authelia:4.39` | [https://home.lab](https://home.lab) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
-| **nginx-proxy-manager** | `jc21/nginx-proxy-manager:latest` | [https://home.lab](https://home.lab) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
+| **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
+| **nginx-proxy-manager** | `jc21/nginx-proxy-manager:latest` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
-| **wg-easy** | `ghcr.io/wg-easy/wg-easy` | [https://home.lab](https://home.lab) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
+| **wg-easy** | `ghcr.io/wg-easy/wg-easy` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
-### General Services
+### GitOps & CI/CD Automation
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **renovate** | `renovate/renovate:44.239.1` | Internal only | Managed container service |
+| **renovate** | `renovate/renovate:44.239.1` | Internal only | Scheduled daily dependency update bot tracking Docker image tags and GitHub Actions |
 
 ### Network & Media Core
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **blocky** | `ghcr.io/0xerr0r/blocky:v0.36.0` | Internal only | Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH |
-| **navidrome** | `deluan/navidrome:0.64.2` | [https://home.lab](https://home.lab) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
+| **navidrome** | `deluan/navidrome:0.64.2` | [https://music.home.lab:8443](https://music.home.lab:8443) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
 
 ### Observability & Telemetry Plane
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket |
-| **grafana** | `grafana/grafana-oss:latest` | [https://home.lab](https://home.lab) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
+| **grafana** | `grafana/grafana-oss:latest` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
-| **prometheus** | `prom/prometheus:latest` | [https://home.lab](https://home.lab) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
+| **prometheus** | `prom/prometheus:latest` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 <!-- END_SERVICE_CATALOG -->
 
@@ -205,19 +205,23 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 <details>
 <summary>Click to expand live port mappings & healthchecks</summary>
 
-| Service | Ports | Healthcheck |
-| :--- | :--- | :--- |
-| **alloy** | Internal only | None |
-| **authelia** | Internal only | `CMD wget --no-verbose --tries=1 --spider http://localhost:9091/api/health`<br>*(int: 15s, to: 5s, ret: 10, start: 40s)* |
-| **blocky** | `53:53/udp`<br>`53:53/tcp` | None |
-| **grafana** | Internal only | None |
-| **loki** | Internal only | None |
-| **navidrome** | Internal only | None |
-| **nginx-proxy-manager** | `8080:80/tcp`<br>`8443:443/tcp` | None |
-| **prometheus** | Internal only | None |
-| **redis** | Internal only | `CMD redis-cli ping`<br>*(int: 10s, to: 3s, ret: 5, start: 10s)* |
-| **renovate** | Internal only | None |
-| **wg-easy** | `51820:51820/udp` | None |
+| Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Docker Socket Log Collector) |
+| **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via NPM) |
+| **Blocky DNS Proxy** | `53/udp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
+| **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
+| **Blocky DNS Proxy** | `4000/tcp` | — | Layer 7 (HTTP) | Health Check / Telemetry Endpoint |
+| **Grafana UI** | `3000/tcp` | — | Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer |
+| **Grafana Loki** | `3100/tcp` | — | Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store) |
+| **Navidrome Engine** | `4533/tcp` | — | Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO) |
+| **Nginx Proxy Manager** | `80/tcp` | `8080` | Layer 7 (HTTP) | Local Hostname Routing Engine |
+| **Nginx Proxy Manager** | `443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers |
+| **Nginx Proxy Manager** | `81/tcp` | — | Layer 7 (HTTP) | Internal Proxy Rules Configuration |
+| **Prometheus Metrics** | `9090/tcp` | — | Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine |
+| **Authelia Redis** | `6379/tcp` | — | Layer 7 (TCP) | Internal only (authelia-internal isolated network) |
+| **WireGuard VPN** | `51820/udp` | `51820` | Layer 4 (UDP) | Mapped Gateway Cryptographic Entry |
+| **WireGuard VPN** | `51821/tcp` | — | Layer 7 (HTTP) | Internal Peer Management Portal |
 
 </details>
 
