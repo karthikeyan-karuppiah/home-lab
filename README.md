@@ -167,31 +167,31 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
+| **authelia** | `authelia/authelia:4.39@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
 | **nginx-proxy-manager** | `jc21/nginx-proxy-manager@sha256:04a9d0835560b9719ab577275f84fe1f713298a1c1e2bdefa034b87f10e062e1` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
-| **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
+| **redis** | `redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe` | Internal only | Micro-segmented session store on isolated authelia-internal network |
 | **wg-easy** | `ghcr.io/wg-easy/wg-easy@sha256:5f26407fd2ede54df76d63304ef184576a6c1bb73f934a58a11abdd852fab549` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **renovate** | `renovate/renovate:44.239.1` | Internal only | Scheduled daily dependency update bot tracking Docker image tags and GitHub Actions |
+| **renovate** | `renovate/renovate:44.239.1@sha256:7dba1a3b916a2cf302ba0df458ddcc8fcbac3c92d0fe9882ac13ba0363de656b` | Internal only | Scheduled daily dependency update bot tracking Docker image tags and GitHub Actions |
 
 ### Network & Media Core
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **blocky** | `ghcr.io/0xerr0r/blocky:v0.36.0` | Internal only | Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH |
-| **navidrome** | `deluan/navidrome:0.64.2` | [https://music.home.lab:8443](https://music.home.lab:8443) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
+| **blocky** | `ghcr.io/0xerr0r/blocky:v0.36.0@sha256:191c0f1e688aa37698297ef4059e11a2b080299a878f5b31d6d32ace9d0c54b2` | Internal only | Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH |
+| **navidrome** | `deluan/navidrome:0.64.2@sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52` | [https://music.home.lab:8443](https://music.home.lab:8443) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
 
 ### Observability & Telemetry Plane
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket |
+| **alloy** | `grafana/alloy:v1.5.1@sha256:01a63f4e032ce54ee94b22049bc27f597e74f85566478c377f4b5c7f020c1eb3` | Internal only | OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket |
 | **grafana** | `grafana/grafana-oss@sha256:163be84f32fdf9d204c6b8b2f2cccb04628baa365cf973eb1c32d1faaa8fbfc3` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
-| **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
+| **loki** | `grafana/loki:3.3.2@sha256:8af2de1abbdd7aa92b27c9bcc96f0f4140c9096b507c77921ffddf1c6ad6c48f` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
 | **prometheus** | `prom/prometheus@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 <!-- END_SERVICE_CATALOG -->
