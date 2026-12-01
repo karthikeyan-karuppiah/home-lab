@@ -157,52 +157,6 @@ An isolated workflow evaluating branch metadata to enforce **Conventional Commit
 
 ---
 
-## 🛠️ Service Catalog & Specifications
-
-### 🔐 Edge Ingress, Routing & Identity
-
-#### 1. WireGuard VPN (`/wg-easy`)
-Provides high-performance, cryptographic remote entry paths into the lab network using a fast Split-Tunnel layout.
-* **Dynamic Endpoint Routing**: Enforced via **DuckDNS** (`<your-subdomain>.duckdns.org`) to maintain connection states across dynamic ISP public IP rotations.
-
-#### 2. Nginx Proxy Manager (`/nginx`)
-Acts as the central reverse proxy and application layer router to handle hostname evaluation, SSL termination, and `X-Request-ID` (`$trace_id`) generation.
-* **Capability**: Exposes clean internal proxy channels, streams JSON `stdout` access logs via `http_top.conf`, and forwards auth requests to Authelia.
-
-#### 3. Authelia & Redis (`/authelia`)
-Provides centralized Single Sign-On (SSO) and Two-Factor Authentication (TOTP / Passkeys) for all protected services.
-* **Micro-Segmented Session Store**: Uses `redis:7-alpine` isolated on a dedicated `authelia-internal` (`internal: true`) network with zero exposure to the shared `proxy` network.
-
-### 🗺️ Network & Media Core
-
-#### 4. Blocky (`/blocky`)
-An ultra-lightweight local DNS proxy and network-wide sinkhole designed for local domain mapping (`*.home.lab`) and privacy hardening.
-* **Upstream Delivery**: DNS-over-HTTPS (DoH) utilizing secure endpoints via Quad9 (`dns.quad9.net`) and Cloudflare.
-* **Telemetry Protection**: Intercepts tracking and advertisement scripts at the name-resolution stage.
-
-#### 5. Navidrome (`/navidrome`)
-A streaming server subsystem compliant with Subsonic/Madsonic API specifications to host private media assets.
-* **Zero-Trust Auth**: Isolated on the `proxy` network with no direct host port exposed; authenticates users automatically via Authelia's `Remote-User` header (`ND_EXTAUTH_USERHEADER`).
-
-### 📈 Observability & Telemetry Plane
-
-#### 6. Prometheus (`/monitoring`)
-A time-series metrics engine evaluating infrastructure health and multi-window Service Level Objective (SLO) burn rates.
-* **Target Scraping**: Collects real-time DNS and system telemetry (including Blocky metrics on `:4000/metrics`).
-
-#### 7. Grafana Loki (`/monitoring`)
-An ephemeral log aggregation engine designed for zero-disk-wear troubleshooting across the ingress and identity layers.
-* **Retention & Storage**: Enforces a strict 12-hour rolling retention window (`compactor`) backed by an in-memory `256M` `tmpfs` mount so zero logs touch NAS disks.
-
-#### 8. Grafana Alloy (`/monitoring`)
-A lightweight OpenTelemetry/Loki collector agent that discovers running Docker containers via a read-only socket mount.
-* **End-to-End Request Tracing**: Drops logs older than 12 hours and ships structured JSON `stdout` streams to Loki to correlate `X-Request-ID` across **NPM → Authelia → Navidrome**.
-
-#### 9. Grafana (`/monitoring`)
-The unified visualization plane combining Prometheus metric dashboards, mobile alerting, and Loki `X-Request-ID` log exploration.
-
----
-
 <!-- BEGIN_SERVICE_CATALOG -->
 
 ## 🛠 Service Catalog & Specifications

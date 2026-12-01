@@ -49,6 +49,8 @@ services:
       # Enforce a semantic version template regex that handles the 'v' prefix if Doco-CD allows it
       # This matches the 'v' prefixed versioning used by the developers
       - "cd.doco.image.policy=v0.30.0"
+      - "docs.group=Network & Media Core"
+      - "docs.summary=Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH"
 
     deploy:
       resources:

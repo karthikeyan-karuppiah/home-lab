@@ -55,6 +55,11 @@ services:
           cpus: '0.50'
           memory: 512M
 
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Time-series metrics engine evaluating infrastructure health and SLO burn rates"
+      docs.url: "https://home.lab"
+
   # --------------------------------------------------------------------------
   # Grafana - Unified Metrics & Log Visualization UI
   # --------------------------------------------------------------------------
@@ -105,6 +110,11 @@ services:
           cpus: '0.50'
           memory: 512M
 
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces"
+      docs.url: "https://home.lab"
+
   # --------------------------------------------------------------------------
   # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
   # --------------------------------------------------------------------------
@@ -144,6 +154,10 @@ services:
           # CL-0026: Sized to accommodate the 256M tmpfs log buffer plus ingestion overhead
           cpus: '0.50'
           memory: 512M
+
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear"
 
   # --------------------------------------------------------------------------
   # Grafana Alloy - Docker Container & NPM Trace Log Collector
@@ -199,6 +213,10 @@ services:
           # CL-0026: Lightweight log tailing ceiling
           cpus: '0.25'
           memory: 256M
+
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket"
 
 # ==============================================================================
 # Networks

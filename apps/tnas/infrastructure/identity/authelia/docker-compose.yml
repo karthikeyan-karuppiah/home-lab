@@ -84,6 +84,11 @@ services:
           cpus: '0.50'
           memory: 256M
 
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider"
+      docs.url: "https://home.lab"
+
   # --------------------------------------------------------------------------
   # Redis - Session Storage
   # --------------------------------------------------------------------------
@@ -127,9 +132,7 @@ services:
           memory: 128M
     labels:
       docs.group: "Edge Ingress, Routing & Identity"
-      docs.summary: "Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider"
-      docs.url: "https://home.lab"
-
+      docs.summary: "Micro-segmented session store on isolated authelia-internal network"
 
 # ==============================================================================
 # Configs
