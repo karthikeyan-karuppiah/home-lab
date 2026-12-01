@@ -2,7 +2,7 @@ services:
   navidrome:
     container_name: navidrome
     # CL-0019: Pinned to exact stable version 0.64.2
-    image: deluan/navidrome:0.64.2
+    image: deluan/navidrome:0.64.2@sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
     restart: unless-stopped
 
     # CL-0007: Deny container root filesystem mutations to block malware persistence vectors

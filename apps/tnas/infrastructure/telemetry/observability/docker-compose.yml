@@ -127,7 +127,7 @@ services:
   # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
   # --------------------------------------------------------------------------
   loki:
-    image: grafana/loki:3.3.2
+    image: grafana/loki:3.3.2@sha256:8af2de1abbdd7aa92b27c9bcc96f0f4140c9096b507c77921ffddf1c6ad6c48f
     container_name: loki
     restart: unless-stopped
     user: "0:0"
@@ -175,7 +175,7 @@ services:
   # Grafana Alloy - Docker Container & NPM Trace Log Collector
   # --------------------------------------------------------------------------
   alloy:
-    image: grafana/alloy:v1.5.1
+    image: grafana/alloy:v1.5.1@sha256:01a63f4e032ce54ee94b22049bc27f597e74f85566478c377f4b5c7f020c1eb3
     container_name: alloy
     restart: unless-stopped
 
