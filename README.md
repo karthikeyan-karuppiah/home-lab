@@ -205,6 +205,10 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 
 <!-- BEGIN_SERVICE_CATALOG -->
 
+## 🛠 Service Catalog & Specifications
+
+All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**.
+
 ### Edge Ingress, Routing & Identity
 
 | Service | Image & Tag | Internal URL | Description |
@@ -230,6 +234,13 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 
 <!-- BEGIN_PORT_MATRIX -->
 
+## 📊 Network Topology & Port Matrix
+
+The host kernel enforces strict port boundaries. Only the WireGuard ingress port (`51820/udp`) is exposed to the public internet—all other services sit behind the VPN tunnel or on internal bridge networks.
+
+<details>
+<summary>Click to expand live port mappings & healthchecks</summary>
+
 | Service | Ports | Healthcheck |
 | :--- | :--- | :--- |
 | **alloy** | Internal only | None |
@@ -244,9 +255,18 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 | **renovate** | Internal only | None |
 | **wg-easy** | `51820:51820/udp` | None |
 
+</details>
+
 <!-- END_PORT_MATRIX -->
 
 <!-- BEGIN_SECURITY_MATRIX -->
+
+## 🔒 Container Security Posture
+
+Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-lint`) prior to merge. The table below reflects live privilege, capability-drop, and read-only root filesystem settings.
+
+<details>
+<summary>Click to view runtime hardening & capability flags</summary>
 
 | Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -262,9 +282,18 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 | **renovate** | `0:0` | No | No | None | None |
 | **wg-easy** | `default` | No | No | None | None |
 
+</details>
+
 <!-- END_SECURITY_MATRIX -->
 
 <!-- BEGIN_STORAGE_MATRIX -->
+
+## 📂 Storage & Ephemeral RAM Strategy
+
+Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are mounted read-only (`:ro`), and high-churn logs are buffered in ephemeral RAM (`tmpfs`) to prevent NAS disk wear.
+
+<details>
+<summary>Click to view persistent mounts & tmpfs buffers</summary>
 
 | Service | Mount Type | Source | Container Target | Mode |
 | :--- | :--- | :--- | :--- | :--- |
@@ -292,5 +321,7 @@ The unified visualization plane combining Prometheus metric dashboards, mobile a
 | **redis** | `bind` | `/Volume1/DockerAppsData/authelia/redis` | `/data` | `rw` (Read-Write) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
 | **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
+
+</details>
 
 <!-- END_STORAGE_MATRIX -->
