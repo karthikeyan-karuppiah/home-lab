@@ -13,7 +13,7 @@ services:
   # Prometheus - Time-Series Metrics Engine
   # --------------------------------------------------------------------------
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62
     container_name: prometheus
     restart: unless-stopped
 
@@ -68,7 +68,7 @@ services:
   # Grafana - Unified Metrics & Log Visualization UI
   # --------------------------------------------------------------------------
   grafana:
-    image: grafana/grafana-oss:latest
+    image: grafana/grafana-oss@sha256:163be84f32fdf9d204c6b8b2f2cccb04628baa365cf973eb1c32d1faaa8fbfc3
     container_name: grafana
     restart: unless-stopped
 

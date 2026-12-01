@@ -13,17 +13,6 @@
   "automergeStrategy": "squash",
   "separateMajorMinor": true,
   "separateMinorPatch": true,
-  "customManagers": [
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^README\\.md$/"
-      ],
-      "matchStrings": [
-        "`(?<depName>[^`\\s]+):(?<currentValue>[^`\\s]+)`\\s*<!--\\s*renovate:\\s*datasource=(?<datasource>[^\\s]+)\\s+depName=(?<extractedDepName>[^`\\s]+)\\s*-->"
-      ]
-    }
-  ],
   "packageRules": [
     {
       "description": "Pin Docker images to immutable SHA256 digests",
@@ -70,17 +59,6 @@
         "/doco-cd/"
       ],
       "automerge": false
-    },
-    {
-      "description": "Group README documentation updates without SHA digests and automerge once CI passes",
-      "matchFileNames": [
-        "README.md"
-      ],
-      "pinDigests": false,
-      "groupName": "Documentation Image Updates",
-      "commitMessageTopic": "README documentation dependencies",
-      "semanticCommitType": "docs",
-      "automerge": true
     }
   ]
 }
