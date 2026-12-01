@@ -168,9 +168,9 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
-| **nginx-proxy-manager** | `jc21/nginx-proxy-manager:latest` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
+| **nginx-proxy-manager** | `jc21/nginx-proxy-manager@sha256:e5eecad9bf040f1e7ddc9db6bbc812d690503aa119005e3aa0c24803746b49ea` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
-| **wg-easy** | `ghcr.io/wg-easy/wg-easy` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
+| **wg-easy** | `ghcr.io/wg-easy/wg-easy@sha256:5f26407fd2ede54df76d63304ef184576a6c1bb73f934a58a11abdd852fab549` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
 
@@ -190,9 +190,9 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket |
-| **grafana** | `grafana/grafana-oss:latest` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
+| **grafana** | `grafana/grafana-oss@sha256:163be84f32fdf9d204c6b8b2f2cccb04628baa365cf973eb1c32d1faaa8fbfc3` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
-| **prometheus** | `prom/prometheus:latest` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
+| **prometheus** | `prom/prometheus@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 <!-- END_SERVICE_CATALOG -->
 
