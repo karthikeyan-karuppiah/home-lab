@@ -33,21 +33,17 @@ jobs:
         uses: actions/checkout@v4
 
       # ------------------------------------------------------------------------
-      # STEP 2: Merge all Compose files into unified YAML and JSON formats
+      # STEP 2: Merge all Compose files into a single normalized JSON file
       # ------------------------------------------------------------------------
-      - name: Merge Compose files (YAML & Normalized JSON)
+      - name: Merge Compose files (Normalized JSON)
         run: |
           # Find all docker-compose files under apps/tnas, sort them alphabetically,
           # and prepend "-f " to each path so docker compose can merge them.
           FILES=$(find apps/tnas \( -name "docker-compose*.yml" -o -name "docker-compose*.yaml" \) | sort | sed 's/^/-f /')
 
-          # Export a merged YAML file for the Mermaid diagram generator.
-          # --no-interpolate keeps ${SECRET} placeholders as-is so CI does not fail
-          # on missing SOPS-encrypted secrets.
-          docker compose $FILES config --no-interpolate --no-path-resolution > /tmp/merged.yml
-
-          # Export the exact same merged configuration as strict JSON.
-          # JSON is much safer to parse with jq than raw YAML.
+          # Export the merged configuration as strict JSON.
+          # --no-interpolate keeps ${SECRET} placeholders intact so CI does not fail on SOPS secrets.
+          # --no-path-resolution keeps relative paths like ./config.yml clean instead of runner paths.
           docker compose $FILES config --no-interpolate --no-path-resolution --format json > /tmp/merged.json
 
       # ------------------------------------------------------------------------
@@ -181,58 +177,92 @@ jobs:
           } > /tmp/storage-matrix.md
 
       # ------------------------------------------------------------------------
-      # STEP 7: Render the container-level Mermaid diagram via prebuilt container
-      # Flags: -f TEXT (raw Mermaid syntax), -p (ports), -n (networks), -v (volumes)
-      # Wrapping in ```mermaid ... ``` ensures GitHub renders it visually.
-      # ------------------------------------------------------------------------
-      - name: Generate Container Mermaid Diagram
-        run: |
-          {
-            echo '```mermaid'
-            docker run --rm -v /tmp:/data derlin/docker-compose-viz-mermaid:1 \
-              /data/merged.yml -f TEXT -p -n -v
-            echo '```'
-          } > /tmp/mermaid-graph.md
-
-      # ------------------------------------------------------------------------
-      # STEP 8: Replace content between <!-- BEGIN_... --> and <!-- END_... -->
+      # STEP 7: Inject headings, context, and tables between <!-- BEGIN_... --> tags
       # ------------------------------------------------------------------------
       - name: Inject Generated Blocks into Markdown
         run: |
           python3 -c '
           import os, re
 
-          def replace_block(filepath, marker, content_file):
-              # Skip safely if the target file does not exist
+          def replace_block(filepath, marker, content_file, header=""):
+              # Safely skip if the Markdown file does not exist
               if not os.path.exists(filepath):
                   return
               with open(filepath, "r") as f:
                   text = f.read()
               with open(content_file, "r") as f:
-                  new_content = f.read().strip()
+                  table = f.read().strip()
 
-              # Match everything between <!-- BEGIN_MARKER --> and <!-- END_MARKER -->
+              # Combine optional section heading/intro with the generated table
+              full_block = f"{header.strip()}\n\n{table}".strip() if header else table
+
+              # Match the opening comment, everything inside, and the closing comment
               pattern = rf"(<!-- BEGIN_{marker} -->).*?(<!-- END_{marker} -->)"
-              updated = re.sub(pattern, rf"\1\n\n{new_content}\n\n\2", text, flags=re.DOTALL)
+              updated = re.sub(pattern, rf"\1\n\n{full_block}\n\n\2", text, flags=re.DOTALL)
 
               with open(filepath, "w") as f:
                   f.write(updated)
 
-          # Check both README.md and ARCHITECTURE.md for any of the 5 markers
+          # Define headings and explanatory text for each auto-generated section
+          sections = [
+              (
+                  "SERVICE_CATALOG",
+                  "/tmp/service-catalog.md",
+                  """## 🛠 Service Catalog & Specifications
+
+          All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**."""
+              ),
+              (
+                  "PORT_MATRIX",
+                  "/tmp/port-matrix.md",
+                  """## 📊 Network Topology & Port Matrix
+
+          The host kernel enforces strict port boundaries. Only the WireGuard ingress port (`51820/udp`) is exposed to the public internet—all other services sit behind the VPN tunnel or on internal bridge networks.
+
+          <details>
+          <summary>Click to expand live port mappings & healthchecks</summary>"""
+              ),
+              (
+                  "SECURITY_MATRIX",
+                  "/tmp/security-matrix.md",
+                  """## 🔒 Container Security Posture
+
+          Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-lint`) prior to merge. The table below reflects live privilege, capability-drop, and read-only root filesystem settings.
+
+          <details>
+          <summary>Click to view runtime hardening & capability flags</summary>"""
+              ),
+              (
+                  "STORAGE_MATRIX",
+                  "/tmp/storage-matrix.md",
+                  """## 📂 Storage & Ephemeral RAM Strategy
+
+          Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are mounted read-only (`:ro`), and high-churn logs are buffered in ephemeral RAM (`tmpfs`) to prevent NAS disk wear.
+
+          <details>
+          <summary>Click to view persistent mounts & tmpfs buffers</summary>"""
+              ),
+          ]
+
           for target in ["README.md", "ARCHITECTURE.md"]:
-              replace_block(target, "SERVICE_CATALOG", "/tmp/service-catalog.md")
-              replace_block(target, "PORT_MATRIX", "/tmp/port-matrix.md")
-              replace_block(target, "SECURITY_MATRIX", "/tmp/security-matrix.md")
-              replace_block(target, "STORAGE_MATRIX", "/tmp/storage-matrix.md")
-              replace_block(target, "MERMAID_GRAPH", "/tmp/mermaid-graph.md")
+              for marker, path, hdr in sections:
+                  # Close the <details> wrapper if the header opened one
+                  suffix = "\n\n</details>" if "<details>" in hdr else ""
+                  replace_block(target, marker, path, hdr)
+                  if suffix and os.path.exists(target):
+                      with open(target, "r") as f:
+                          txt = f.read()
+                      txt = txt.replace(f"\n\n<!-- END_{marker} -->", f"{suffix}\n\n<!-- END_{marker} -->")
+                      with open(target, "w") as f:
+                          f.write(txt)
           '
 
       # ------------------------------------------------------------------------
-      # STEP 9: Commit and push updated Markdown files back to the branch
+      # STEP 8: Commit and push updated Markdown files back to the branch
       # "[skip ci]" prevents this bot commit from triggering an infinite CI loop
       # ------------------------------------------------------------------------
       - name: Commit Updated Documentation
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          commit_message: "docs: auto-sync service catalog, matrices, and diagrams [skip ci]"
+          commit_message: "docs: auto-sync service catalog and matrices [skip ci]"
           file_pattern: "README.md ARCHITECTURE.md"
