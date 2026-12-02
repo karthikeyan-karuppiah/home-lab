@@ -244,7 +244,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **nginx-proxy-manager** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **nginx-proxy-manager** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **redis** | `default` | No | No | None | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
@@ -284,9 +284,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data` | `/data` | `rw` (Read-Write) |
 | **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `rw` (Read-Write) |
 | **nginx-proxy-manager** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
-| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/run:exec` | `rw` (Ephemeral) |
 | **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/cache/nginx` | `rw` (Ephemeral) |
-| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/log/nginx` | `rw` (Ephemeral) |
 | **prometheus** | `bind` | `./prometheus.yml` | `/etc/prometheus/prometheus.yml` | `ro` (Read-Only) |
 | **prometheus** | `bind` | `/Volume1/DockerAppsData/prometheus/data` | `/prometheus` | `rw` (Read-Write) |
 | **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
