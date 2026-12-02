@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.7.2](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.1...v1.7.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ci:** use exclude_services mapping for CL-0005 in .compose-lint.yaml ([97cd7a1](https://github.com/karthikeyan-karuppiah/home-lab/commit/97cd7a1c501c13fa08229aff732f369927e00295))
+
+
+### Documentation
+
+* **ci:** strip sha256 image digests from service catalog and add comments ([1b4fb20](https://github.com/karthikeyan-karuppiah/home-lab/commit/1b4fb203dab7cd6d50c72a1f5b230b404e79a8ed))
+
 ## [1.7.1](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.0...v1.7.1) (2026-12-01)
 
 
