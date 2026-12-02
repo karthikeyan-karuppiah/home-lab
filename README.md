@@ -284,7 +284,9 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data` | `/data` | `rw` (Read-Write) |
 | **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `rw` (Read-Write) |
 | **nginx-proxy-manager** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
-| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
+| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/run:exec` | `rw` (Ephemeral) |
+| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/cache/nginx` | `rw` (Ephemeral) |
+| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/log/nginx` | `rw` (Ephemeral) |
 | **prometheus** | `bind` | `./prometheus.yml` | `/etc/prometheus/prometheus.yml` | `ro` (Read-Only) |
 | **prometheus** | `bind` | `/Volume1/DockerAppsData/prometheus/data` | `/prometheus` | `rw` (Read-Write) |
 | **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
