@@ -29,3 +29,8 @@ rules:
       nginx-proxy-manager: "Reverse proxy requires external HTTP/HTTPS port bindings"
       blocky: "DNS server requires LAN-accessible port 53 bindings"
       wg-easy: "WireGuard VPN requires external UDP port binding"
+
+  # NPM uses s6-overlay and dynamically writes to /etc/nginx and /etc/s6-overlay at runtime
+  CL-0006:
+    exclude_services:
+      nginx-proxy-manager: "s6-overlay and Nginx write dynamically to /etc; tracked for read-only support in ADR-004 (Traefik v3 migration)"

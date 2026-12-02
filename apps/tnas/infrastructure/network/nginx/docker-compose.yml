@@ -80,15 +80,15 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # Drop all default Linux capabilities, adding back only what s6/Nginx need
+    # Drop all default Linux capabilities, restoring only what s6-overlay and Nginx require
     cap_drop:
       - ALL
     cap_add:
-      - CHOWN
-      - DAC_OVERRIDE
-      - NET_BIND_SERVICE
-      - SETGID
-      - SETUID
+      - CHOWN            # Adjust ownership of /data and /etc/letsencrypt volumes on startup
+      - DAC_OVERRIDE     # Allow s6-overlay init scripts to read/write config directories
+      - NET_BIND_SERVICE # Allow Nginx to bind to privileged ports 80 and 443
+      - SETGID           # Allow s6-overlay and Nginx master to switch worker group IDs
+      - SETUID           # Allow s6-overlay and Nginx master to drop privileges to worker user
 
     # Prevent resource exhaustion (OOM/CPU starvation) on the TNAS host
     deploy:
@@ -97,15 +97,14 @@ services:
           memory: 512M
           cpus: '0.50'
 
-    # Enforce an immutable root filesystem to prevent runtime binary tampering
-    read_only: true
-
-    # Provide ephemeral RAM-backed writable paths; /run needs :exec for s6 init
+    # Buffer ephemeral scratch files and proxy cache in RAM to reduce NAS disk wear
     tmpfs:
       - /tmp
-      - /run:exec
       - /var/cache/nginx
-      - /var/log/nginx
+
+    # Note: read_only: true is intentionally omitted because s6-overlay v3 writes to
+    # /etc/s6-overlay/s6-rc.d at boot and NPM dynamically generates configs in /etc/nginx.
+    # Full read-only rootfs compliance is tracked under ADR-004 (Traefik v3 migration).
 
 
 configs:
