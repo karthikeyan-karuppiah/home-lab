@@ -76,6 +76,28 @@ services:
       docs.port.81: "Layer 7 (HTTP) | Internal Proxy Rules Configuration"
       docs.port.443: "Layer 7 (HTTPS) | Mapped for Local SSL Security Layers"
 
+    # Prevent container processes from gaining extra privileges via setuid/setgid
+    security_opt:
+      - no-new-privileges:true
+
+    # Drop all default Linux capabilities to minimize container attack surface
+    cap_drop:
+      - ALL
+
+    # Prevent resource exhaustion (OOM/CPU starvation) on the TNAS host
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.50'
+
+    # Enforce an immutable root filesystem to prevent runtime binary tampering
+    read_only: true
+
+    # Provide ephemeral RAM-backed writable paths required by Nginx and s6-overlay
+    tmpfs:
+      - /tmp
+      - /run
 
 configs:
   npm_http_top:
