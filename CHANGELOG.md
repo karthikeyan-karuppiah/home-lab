@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.7.3](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.2...v1.7.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nginx:** allow exec on /run tmpfs and add required capabilities ([e9b9f2c](https://github.com/karthikeyan-karuppiah/home-lab/commit/e9b9f2cedb168d62e5d993e02cf7045fb249713e))
+* **nginx:** remove read_only rootfs and keep RAM tmpfs for cache ([c5ea5ab](https://github.com/karthikeyan-karuppiah/home-lab/commit/c5ea5abff6a4b382104df274728fe41614335502))
+
+
+### Documentation
+
+* auto-sync service catalog and matrices [skip ci] ([0d616b6](https://github.com/karthikeyan-karuppiah/home-lab/commit/0d616b6fd09935d5a3fae9d5e21ecd915d613fc4))
+* auto-sync service catalog and matrices [skip ci] ([416b8fc](https://github.com/karthikeyan-karuppiah/home-lab/commit/416b8fc942668f8b46e601eb4094e5c69629e2b5))
+* auto-sync service catalog and matrices [skip ci] ([917b99b](https://github.com/karthikeyan-karuppiah/home-lab/commit/917b99b4db9c484219801e5a5ed0a00b06bb3053))
+
+
+### Miscellaneous Chores
+
+* **security:** harden nginx-proxy-manager compose configuration ([8bd1628](https://github.com/karthikeyan-karuppiah/home-lab/commit/8bd16289e0aab22badfff345e9053ae415e10cf5))
+
 ## [1.7.2](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.1...v1.7.2) (2026-12-02)
 
 
