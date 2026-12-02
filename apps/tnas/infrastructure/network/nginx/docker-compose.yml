@@ -80,9 +80,15 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # Drop all default Linux capabilities to minimize container attack surface
+    # Drop all default Linux capabilities, adding back only what s6/Nginx need
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
 
     # Prevent resource exhaustion (OOM/CPU starvation) on the TNAS host
     deploy:
@@ -94,10 +100,13 @@ services:
     # Enforce an immutable root filesystem to prevent runtime binary tampering
     read_only: true
 
-    # Provide ephemeral RAM-backed writable paths required by Nginx and s6-overlay
+    # Provide ephemeral RAM-backed writable paths; /run needs :exec for s6 init
     tmpfs:
       - /tmp
-      - /run
+      - /run:exec
+      - /var/cache/nginx
+      - /var/log/nginx
+
 
 configs:
   npm_http_top:
