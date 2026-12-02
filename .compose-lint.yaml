@@ -23,7 +23,9 @@ rules:
     exclude_services:
       renovate: "Token is loaded at runtime from /run/secrets/renovate-token, not embedded as a literal"
 
+  # Services that intentionally bind ports on all interfaces (0.0.0.0)
   CL-0005:
-    - nginx-proxy-manager
-    - blocky
-    - wg-easy
+    exclude_services:
+      nginx-proxy-manager: "Reverse proxy requires external HTTP/HTTPS port bindings"
+      blocky: "DNS server requires LAN-accessible port 53 bindings"
+      wg-easy: "WireGuard VPN requires external UDP port binding"
