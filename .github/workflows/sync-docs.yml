@@ -45,9 +45,9 @@ jobs:
           # --no-interpolate keeps ${SECRET} placeholders intact so CI does not fail on SOPS secrets.
           # --no-path-resolution keeps relative paths like ./config.yml clean instead of runner paths.
           docker compose $FILES config --no-interpolate --no-path-resolution --format json > /tmp/merged.json
-
       # ------------------------------------------------------------------------
       # STEP 3: Generate the Service Catalog grouped by "docs.group" labels
+      # Strips @sha256:... digests so only the clean image name and tag are shown
       # ------------------------------------------------------------------------
       - name: Generate Label-Driven Service Catalog
         run: |
@@ -66,7 +66,7 @@ jobs:
             .services | to_entries |
             map(. + {norm: (.value.labels | norm_labels)}) |
 
-            # Group services by their "docs.group" label (default: "General Services")
+            # Group services by their "docs.group" label (fallback: "General Services")
             group_by(.norm["docs.group"] // "General Services")[] |
 
             # Print a Markdown subheading (###) using the first item in each group
@@ -78,7 +78,11 @@ jobs:
             (
               # Loop over every service in this group and format one table row
               map(
-                "| **" + .key + "** | `" + (.value.image // "custom-build") + "` | " +
+                # Split on "@" and take index 0 to strip @sha256:... digests
+                # Example: "authelia/authelia:4.39@sha256:bd97..." -> "authelia/authelia:4.39"
+                ((.value.image // "custom-build") | split("@")[0]) as $clean_image |
+
+                "| **" + .key + "** | `" + $clean_image + "` | " +
                 # Render docs.url as a clickable link if defined, otherwise "Internal only"
                 (if .norm["docs.url"] then "[" + .norm["docs.url"] + "](" + .norm["docs.url"] + ")" else "Internal only" end) + " | " +
                 # Render docs.summary if defined, otherwise a generic fallback
