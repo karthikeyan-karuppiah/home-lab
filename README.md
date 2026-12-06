@@ -171,7 +171,7 @@ All services below are declaratively managed via Docker Compose and continuously
 | **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
 | **nginx-proxy-manager** | `jc21/nginx-proxy-manager` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
-| **wg-easy** | `ghcr.io/wg-easy/wg-easy` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
+| **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
 
@@ -249,7 +249,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **redis** | `default` | No | No | None | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
-| **wg-easy** | `default` | No | No | None | None |
+| **wg-easy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 
 </details>
 
@@ -292,6 +292,9 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **redis** | `bind` | `/Volume1/DockerAppsData/authelia/redis` | `/data` | `rw` (Read-Write) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
 | **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
+| **wg-easy** | `bind` | `/lib/modules` | `/lib/modules` | `ro` (Read-Only) |
+| **wg-easy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
+| **wg-easy** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
 
 </details>
 
