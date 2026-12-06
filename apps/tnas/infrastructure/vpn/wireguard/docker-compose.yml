@@ -2,6 +2,9 @@ services:
     wg-easy:
         container_name: wg-easy
         image: ghcr.io/wg-easy/wg-easy:15
+        env_file:
+            # Doco-CD decrypts this and injects the keys directly
+            - docker-compose.enc.env
         environment:
             - TZ=Europe/Stockholm # Sets container timezone
             - LANG=en # Sets UI locale
