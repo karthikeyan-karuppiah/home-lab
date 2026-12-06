@@ -1,29 +1,36 @@
 services:
     wg-easy:
         container_name: wg-easy
-        env_file:
-            # Doco-CD decrypts this and injects the keys directly
-            - docker-compose.enc.env
+        image: ghcr.io/wg-easy/wg-easy:15
         environment:
-            - PUID=0
-            - PGID=0
-            - TZ=Europe/Stockholm
-            - LANG=en
-            # REMOVED THE BROKEN ${WG_HOST} LINES FROM HERE
+            - TZ=Europe/Stockholm # Sets container timezone
+            - LANG=en # Sets UI locale
+            - INSECURE=true # Allows cookies over HTTP via upstream proxy
         volumes:
-            - /Volume1/DockerAppsData/Wireguard:/etc/wireguard
+            - /Volume1/DockerAppsData/Wireguard:/etc/wireguard # Persistent configs and DB
+            - /lib/modules:/lib/modules:ro # Host kernel modules
         ports:
-            - 51820:51820/udp
-            #  - only reachable via the proxy network
-            #- 51821:51821/tcp
+            - 51820:51820/udp # WireGuard VPN UDP port
+        cap_drop:
+            - ALL # Drops all default Linux capabilities
         cap_add:
-            - NET_ADMIN
-            - SYS_MODULE
+            - NET_ADMIN # Required for network and firewall management
+            - SYS_MODULE # Allows loading WireGuard kernel module
+            - NET_RAW # Raw socket operations
+        security_opt:
+            - no-new-privileges:true # Prevents privilege escalation
         sysctls:
-            - net.ipv4.conf.all.src_valid_mark=1
-            - net.ipv4.ip_forward=1
+            - net.ipv4.conf.all.src_valid_mark=1 # Policy-based packet marking
+            - net.ipv4.ip_forward=1 # Enables IPv4 packet forwarding
+        deploy:
+            resources:
+                limits:
+                    cpus: "1.0" # Max CPU usage cap
+                    memory: 256M # Max RAM cap
+                reservations:
+                    cpus: "0.1" # Guaranteed minimum CPU
+                    memory: 64M # Guaranteed minimum RAM
         restart: always
-        image: ghcr.io/wg-easy/wg-easy@sha256:5f26407fd2ede54df76d63304ef184576a6c1bb73f934a58a11abdd852fab549
         networks:
             - proxy
         labels:
