@@ -6,6 +6,29 @@ services:
             - TZ=Europe/Stockholm # Sets container timezone
             - LANG=en # Sets UI locale
             - INSECURE=true # Allows cookies over HTTP via upstream proxy
+            - INIT_ENABLED=true # Enables unattended declarative bootstrap
+            - INIT_USERNAME=admin # Initial admin login username
+            - INIT_HOST=${INIT_HOST} # DuckDNS hostname injected from SOPS
+            - INIT_PORT=51820 # Standard IANA UDP port for WireGuard
+            # Private RFC 1918 tunnel DNS IP (routes queries to Blocky DNS)
+            - INIT_DNS=10.8.0.1
+            # Private RFC 1918 CIDRs for split-tunnel LAN and VPN routing
+            - INIT_ALLOWED_IPS=192.168.1.0/24, 10.8.0.0/24
+        # Mounts the SOPS-decrypted password into a read-only RAM file (/run/secrets/wg_init_password)
+        # instead of container env metadata, preventing plain-text exposure in `docker inspect` (OWASP Rule #12).
+        secrets:
+            - wg_init_password
+        # Custom startup wrapper bridging Docker Secrets to wg-easy's environment-based initialization:
+        # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
+        # 2. `export INIT_PASSWORD=$$(cat ...)` reads the RAM-mounted secret into process memory;
+        #    `$$` escapes Compose host-side interpolation so evaluation happens safely inside the container.
+        # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> `iptables-backend` -> Node.js)
+        #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
+        entrypoint: >
+            /bin/sh -c '
+            export INIT_PASSWORD=$$(cat /run/secrets/wg_init_password) &&
+            exec /usr/bin/dumb-init iptables-backend node server/index.mjs
+            '
         volumes:
             - /Volume1/DockerAppsData/Wireguard:/etc/wireguard # Persistent configs and DB
             - /lib/modules:/lib/modules:ro # Host kernel modules
@@ -41,6 +64,10 @@ services:
             docs.internal_ports: "51821/tcp"
             docs.port.51820: "Layer 4 (UDP) | Mapped Gateway Cryptographic Entry"
             docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
+
+secrets:
+    wg_init_password:
+        environment: INIT_PASSWORD
 
 networks:
     proxy:
