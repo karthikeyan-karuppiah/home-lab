@@ -25,12 +25,12 @@ services:
         # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
         # 2. `export INIT_PASSWORD=$$(grep ... | cut ...)` extracts only the INIT_PASSWORD value from the
         #    RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
-        # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> `iptables-backend` -> Node.js)
+        # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> Node.js)
         #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
         entrypoint: >
             /bin/sh -c '
             export INIT_PASSWORD=$$(grep "^INIT_PASSWORD=" /run/secrets/wg_env | cut -d"=" -f2-) &&
-            exec /usr/bin/dumb-init iptables-backend node server/index.mjs
+            exec /usr/bin/dumb-init node server/index.mjs
             '
         volumes:
             - /Volume1/DockerAppsData/Wireguard:/etc/wireguard # Persistent configs and DB
