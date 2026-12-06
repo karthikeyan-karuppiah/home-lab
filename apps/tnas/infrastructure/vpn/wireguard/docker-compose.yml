@@ -14,7 +14,7 @@ services:
             - INIT_HOST=${INIT_HOST} # DuckDNS hostname injected from SOPS
             - INIT_PORT=51820 # Standard IANA UDP port for WireGuard
             # Private RFC 1918 tunnel DNS IP (routes queries to Blocky DNS)
-            - INIT_DNS=10.8.0.1
+            - INIT_DNS=192.168.1.110
             # Private RFC 1918 CIDRs for split-tunnel LAN and VPN routing
             - INIT_ALLOWED_IPS=192.168.1.0/24, 10.8.0.0/24
         # Mounts the SOPS-decrypted .env file into a read-only RAM file (/run/secrets/wg_env)
