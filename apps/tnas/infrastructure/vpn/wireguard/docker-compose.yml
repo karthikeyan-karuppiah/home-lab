@@ -17,19 +17,19 @@ services:
             - INIT_DNS=10.8.0.1
             # Private RFC 1918 CIDRs for split-tunnel LAN and VPN routing
             - INIT_ALLOWED_IPS=192.168.1.0/24, 10.8.0.0/24
-        # Mounts the SOPS-decrypted password into a read-only RAM file (/run/secrets/wg_init_password)
+        # Mounts the SOPS-decrypted .env file into a read-only RAM file (/run/secrets/wg_env)
         # instead of container env metadata, preventing plain-text exposure in `docker inspect` (OWASP Rule #12).
         secrets:
-            - wg_init_password
+            - wg_env
         # Custom startup wrapper bridging Docker Secrets to wg-easy's environment-based initialization:
         # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
-        # 2. `export INIT_PASSWORD=$$(cat ...)` reads the RAM-mounted secret into process memory;
-        #    `$$` escapes Compose host-side interpolation so evaluation happens safely inside the container.
+        # 2. `export INIT_PASSWORD=$$(grep ... | cut ...)` extracts only the INIT_PASSWORD value from the
+        #    RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
         # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> `iptables-backend` -> Node.js)
         #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
         entrypoint: >
             /bin/sh -c '
-            export INIT_PASSWORD=$$(cat /run/secrets/wg_init_password) &&
+            export INIT_PASSWORD=$$(grep "^INIT_PASSWORD=" /run/secrets/wg_env | cut -d"=" -f2-) &&
             exec /usr/bin/dumb-init iptables-backend node server/index.mjs
             '
         volumes:
