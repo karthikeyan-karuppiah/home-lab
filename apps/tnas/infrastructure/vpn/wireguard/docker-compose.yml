@@ -75,8 +75,8 @@ services:
             docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
 
 secrets:
-    wg_init_password:
-        environment: INIT_PASSWORD
+    wg_env:
+        file: ./docker-compose.enc.env
 
 networks:
     proxy:
