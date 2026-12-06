@@ -1,29 +1,65 @@
 services:
     wg-easy:
         container_name: wg-easy
-        env_file:
-            # Doco-CD decrypts this and injects the keys directly
-            - docker-compose.enc.env
+        image: ghcr.io/wg-easy/wg-easy:15
         environment:
-            - PUID=0
-            - PGID=0
-            - TZ=Europe/Stockholm
-            - LANG=en
-            # REMOVED THE BROKEN ${WG_HOST} LINES FROM HERE
+            - TZ=Europe/Stockholm # Sets container timezone
+            - LANG=en # Sets UI locale
+            - INSECURE=true # Allows cookies over HTTP via upstream proxy
+            - INIT_ENABLED=true # Enables unattended declarative bootstrap
+            - INIT_USERNAME=admin # Initial admin login username
+            - INIT_HOST=${INIT_HOST} # DuckDNS hostname injected from SOPS
+            - INIT_PORT=51820 # Standard IANA UDP port for WireGuard
+            # Private RFC 1918 tunnel DNS IP (routes queries to Blocky DNS)
+            - INIT_DNS=10.8.0.1
+            # Private RFC 1918 CIDRs for split-tunnel LAN and VPN routing
+            - INIT_ALLOWED_IPS=192.168.1.0/24, 10.8.0.0/24
+        # Mounts the SOPS-decrypted password into a read-only RAM file (/run/secrets/wg_init_password)
+        # instead of container env metadata, preventing plain-text exposure in `docker inspect` (OWASP Rule #12).
+        secrets:
+            - wg_init_password
+        # Custom startup wrapper bridging Docker Secrets to wg-easy's environment-based initialization:
+        # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
+        # 2. `export INIT_PASSWORD=$$(cat ...)` reads the RAM-mounted secret into process memory;
+        #    `$$` escapes Compose host-side interpolation so evaluation happens safely inside the container.
+        # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> `iptables-backend` -> Node.js)
+        #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
+        entrypoint: >
+            /bin/sh -c '
+            export INIT_PASSWORD=$$(cat /run/secrets/wg_init_password) &&
+            exec /usr/bin/dumb-init iptables-backend node server/index.mjs
+            '
         volumes:
-            - /Volume1/DockerAppsData/Wireguard:/etc/wireguard
+            - /Volume1/DockerAppsData/Wireguard:/etc/wireguard # Persistent configs and DB
+            - /lib/modules:/lib/modules:ro # Host kernel modules
         ports:
-            - 51820:51820/udp
-            #  - only reachable via the proxy network
-            #- 51821:51821/tcp
+            - 51820:51820/udp # WireGuard VPN UDP port
+        cap_drop:
+            - ALL # Drops all default Linux capabilities
         cap_add:
-            - NET_ADMIN
-            - SYS_MODULE
+            - NET_ADMIN # Required for network and firewall management
+            - SYS_MODULE # Allows loading WireGuard kernel module
+            - NET_RAW # Raw socket operations
+        security_opt:
+            - no-new-privileges:true # Prevents privilege escalation
         sysctls:
-            - net.ipv4.conf.all.src_valid_mark=1
-            - net.ipv4.ip_forward=1
+            - net.ipv4.conf.all.src_valid_mark=1 # Policy-based packet marking
+            - net.ipv4.ip_forward=1 # Enables IPv4 packet forwarding
+        deploy:
+            resources:
+                limits:
+                    cpus: "1.0" # Max CPU usage cap
+                    memory: 256M # Max RAM cap
+                reservations:
+                    cpus: "0.1" # Guaranteed minimum CPU
+                    memory: 64M # Guaranteed minimum RAM
         restart: always
-        image: ghcr.io/wg-easy/wg-easy@sha256:5f26407fd2ede54df76d63304ef184576a6c1bb73f934a58a11abdd852fab549
+        # Enforces an immutable root filesystem so runtime malware cannot persist (OWASP Rule #8)
+        read_only: true
+        # Ephemeral RAM-backed directories for temporary runtime files, PIDs, and sockets
+        tmpfs:
+            - /tmp
+            - /run
         networks:
             - proxy
         labels:
@@ -34,6 +70,10 @@ services:
             docs.internal_ports: "51821/tcp"
             docs.port.51820: "Layer 4 (UDP) | Mapped Gateway Cryptographic Entry"
             docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
+
+secrets:
+    wg_init_password:
+        environment: INIT_PASSWORD
 
 networks:
     proxy:
