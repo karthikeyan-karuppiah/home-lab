@@ -54,6 +54,12 @@ services:
                     cpus: "0.1" # Guaranteed minimum CPU
                     memory: 64M # Guaranteed minimum RAM
         restart: always
+        # Enforces an immutable root filesystem so runtime malware cannot persist (OWASP Rule #8)
+        read_only: true
+        # Ephemeral RAM-backed directories for temporary runtime files, PIDs, and sockets
+        tmpfs:
+            - /tmp
+            - /run
         networks:
             - proxy
         labels:
