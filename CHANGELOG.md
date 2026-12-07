@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.8.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.3...v1.8.0) (2026-12-06)
+
+
+### Features
+
+* **wireguard:** upgrade wg-easy to v15 and remove SOPS env file ([ce51e79](https://github.com/karthikeyan-karuppiah/home-lab/commit/ce51e791a3eba7c7c53c12eaadf81d03529adff8)), closes [#38](https://github.com/karthikeyan-karuppiah/home-lab/issues/38)
+* **wireguard:** upgrade wg-easy to v15 with secrets and declarative init ([c0b384f](https://github.com/karthikeyan-karuppiah/home-lab/commit/c0b384fb99be9fad679b5f17b00299b8e50220cc))
+* **wireguard:** upgrade wg-easy to v15 with secrets and declarative init ([e24f98c](https://github.com/karthikeyan-karuppiah/home-lab/commit/e24f98cf408a8ab0c2e23282b75368e06328f4f7)), closes [#38](https://github.com/karthikeyan-karuppiah/home-lab/issues/38)
+
+
+### Bug Fixes
+
+* **wireguard:** align service secret reference to wg_env ([b2666d8](https://github.com/karthikeyan-karuppiah/home-lab/commit/b2666d83be586ed97e8a8e8a2c6cd7cbe881dd2e))
+* **wireguard:** env_files added back for doc-cd to deploy docker-compose.enc.env ([4f837b1](https://github.com/karthikeyan-karuppiah/home-lab/commit/4f837b18c2c3350684d5ba6c0a2cd20a4370be0e))
+* **wireguard:** mount SOPS file directly as Docker secret for doco-cd v0.88 ([6843309](https://github.com/karthikeyan-karuppiah/home-lab/commit/6843309d650a6bb279727556afa1dd31db93a93d))
+* **wireguard:** remove obsolete iptables-backend from v15 entrypoint ([2628c58](https://github.com/karthikeyan-karuppiah/home-lab/commit/2628c581cb6bdf18ba01795a34c5b1b952979d69))
+* **wireguard:** set INIT_DNS to NAS host IP 192.168.1.110 for Blocky DNS ([fde60da](https://github.com/karthikeyan-karuppiah/home-lab/commit/fde60dafa23932dc5e3fb99673d3df4bffed0911))
+
+
+### Documentation
+
+* auto-sync service catalog and matrices [skip ci] ([f7b76aa](https://github.com/karthikeyan-karuppiah/home-lab/commit/f7b76aa015f15d2c3412f8211233d65b5a90aa74))
+
+
+### Miscellaneous Chores
+
+* **wireguard:** pin image digest and enforce read-only rootfs ([5ab243b](https://github.com/karthikeyan-karuppiah/home-lab/commit/5ab243bb0f7307c67bc5c124b08a9f0bb3eed322)), closes [#38](https://github.com/karthikeyan-karuppiah/home-lab/issues/38)
+
 ## [1.7.3](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.2...v1.7.3) (2026-12-02)
 
 
