@@ -1,7 +1,7 @@
 services:
     wg-easy:
         container_name: wg-easy
-        image: ghcr.io/wg-easy/wg-easy:15
+        image: ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8
         env_file:
             # Doco-CD decrypts this and injects the keys directly
             - docker-compose.enc.env
