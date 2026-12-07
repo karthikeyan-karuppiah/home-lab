@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.8.1](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.0...v1.8.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **wireguard:** remove leftover env_file block triggering CL-0020 ([7c57dbd](https://github.com/karthikeyan-karuppiah/home-lab/commit/7c57dbd8e64c280b7705c18299e638de390a4ef9))
+
+
+### Miscellaneous Chores
+
+* **deps:** pin ghcr.io/wg-easy/wg-easy docker tag to 071f79a ([a8a6069](https://github.com/karthikeyan-karuppiah/home-lab/commit/a8a60695324e3827f18b40755f1f4f91e9fd0313))
+
 ## [1.8.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.7.3...v1.8.0) (2026-12-06)
 
 
