@@ -95,14 +95,24 @@ services:
       - default
       - proxy
 
+    # CL-0020: Mount decrypted SOPS secret file via Compose secrets instead of env_file
+    # so GF_SECURITY_ADMIN_PASSWORD is never exposed in `docker inspect` metadata.
     secrets:
       - grafana_admin_password
 
+    # Custom startup wrapper bridging Docker Secrets to Grafana's environment-based initialization:
+    # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
+    # 2. `export GF_SECURITY_ADMIN_PASSWORD=$$(grep ... | cut ...)` extracts only the password value from
+    #    the RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
+    # 3. `exec /run.sh` replaces the wrapper shell with Grafana's native entrypoint script so the
+    #    Go server binary retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
+
     entrypoint: >
-        /bin/sh -c '
-        export GF_SECURITY_ADMIN_PASSWORD=$$(grep "^GF_SECURITY_ADMIN_PASSWORD=" /run/secrets/grafana_admin_password | cut -d"=" -f2-) &&
-        exec /usr/bin/dumb-init node server/index.mjs
-        '
+      /bin/sh -c '
+      export GF_SECURITY_ADMIN_PASSWORD=$$(grep "^GF_SECURITY_ADMIN_PASSWORD=" /run/secrets/grafana_admin_password | cut -d"=" -f2-) &&
+      exec /run.sh
+      '
+
     # Ensure metrics and log backends are initialized before Grafana starts
     depends_on:
       - prometheus
@@ -217,11 +227,17 @@ services:
         target: /etc/alloy/config.alloy
 
     volumes:
-      # Read-only access to Docker daemon metadata and container JSON log files
+      # CL-0001 (Excluded): Read-only Docker socket required by discovery.docker
+      # to auto-discover running containers and labels across the TNAS host.
       - /var/run/docker.sock:/var/run/docker.sock:ro
+
+      # CL-0013 (Excluded): Read-only access to Docker JSON container log files
+      # required by loki.source.docker to tail stdout/stderr streams directly.
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
+
       # Read-only mount for Nginx Proxy Manager's JSON trace_access.log
       - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
+
 
     # Wait for Loki to start before shipping container log streams
     depends_on:

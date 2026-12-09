@@ -24,6 +24,8 @@ services:
         #    RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
         # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> Node.js)
         #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
+        #
+        # wg-easy (Node.js). Uses dumb-init as an init wrapper to launch node server/index.mjs and forward OS signals (SIGTERM) cleanly.
         entrypoint: >
             /bin/sh -c '
             export INIT_PASSWORD=$$(grep "^INIT_PASSWORD=" /run/secrets/wg_env | cut -d"=" -f2-) &&
