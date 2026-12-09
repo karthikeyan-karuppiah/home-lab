@@ -16,4 +16,13 @@ scrape_configs:
       # Address and port of your Blocky instance:
       # - Use 'blocky:4000' if Prometheus and Blocky share a custom Docker bridge network
       # - Use '<NAS-IP>:4000' if Prometheus runs in another stack, host network, or external node
-      - targets: ['192.168.1.110:4000']
+      - targets: ['blocky:4000']
+
+  - job_name: 'observability'
+    scrape_interval: 30s
+    static_configs:
+      - targets:
+          - 'prometheus:9090'
+          - 'loki:3100'
+          - 'grafana:3000'
+          - 'alloy:12345'

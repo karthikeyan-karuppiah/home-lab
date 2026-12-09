@@ -20,8 +20,9 @@ discovery.docker "containers" {
 // 2. Label Extraction
 // -----------------------------------------------------------------------------
 // Docker exposes container names with a leading slash (e.g. "/authelia").
-// This rule strips the leading "/" and saves the clean name under the
-// "container" label so you can query {container="authelia"} in Grafana.
+// These rules strip the leading "/" and save the clean name under both the
+// "container" and "job" labels so {container="authelia"} and default Grafana
+// {job=~".+"} queries both work out of the box.
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
@@ -29,6 +30,12 @@ discovery.relabel "containers" {
     source_labels = ["__meta_docker_container_name"]
     regex         = "/(.*)"
     target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "job"
   }
 }
 
@@ -49,10 +56,12 @@ loki.source.docker "default" {
 // -----------------------------------------------------------------------------
 // Tails NPM's custom JSON trace_access.log from the end of the file so edge
 // request_id entries appear in Loki alongside Navidrome's backend stream logs.
+// Includes both "container" and "job" labels to match the Docker stream schema.
 local.file_match "npm_trace" {
   path_targets = [{
     "__path__"  = "/var/log/npm/trace_access.log",
     "container" = "nginx-proxy-manager",
+    "job"       = "nginx-proxy-manager",
     "host"      = "tnas",
   }]
 }

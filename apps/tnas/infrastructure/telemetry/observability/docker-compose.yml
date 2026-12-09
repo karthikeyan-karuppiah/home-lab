@@ -95,9 +95,6 @@ services:
       - default
       - proxy
 
-    volumes:
-      - /Volume1/DockerAppsData/grafana:/var/lib/grafana
-
     # Doco-CD decrypts SOPS secrets and injects admin credentials at runtime
     env_file:
       - docker-compose.enc.env
@@ -122,6 +119,13 @@ services:
       docs.internal_ports: "3000/tcp"
       docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"
 
+    configs:
+      - source: grafana_dashboards_provider
+        target: /etc/grafana/provisioning/dashboards/tnas.yaml
+
+    volumes:
+      - /Volume1/DockerAppsData/grafana:/var/lib/grafana
+      - ./dashboards:/var/lib/grafana/dashboards:ro
 
   # --------------------------------------------------------------------------
   # Loki - Ephemeral Log Aggregation Engine (12-Hour Rolling Window)
@@ -252,3 +256,5 @@ configs:
     file: ./loki-config.yaml
   alloy_config:
     file: ./config.alloy
+  grafana_dashboards_provider:
+    file: ./grafana-dashboards.yaml
