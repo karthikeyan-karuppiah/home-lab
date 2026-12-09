@@ -275,6 +275,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
 | **grafana** | `bind` | `/Volume1/DockerAppsData/grafana` | `/var/lib/grafana` | `rw` (Read-Write) |
+| **grafana** | `bind` | `./dashboards` | `/var/lib/grafana/dashboards` | `ro` (Read-Only) |
 | **grafana** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **grafana** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
 | **loki** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
