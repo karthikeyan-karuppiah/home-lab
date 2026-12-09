@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.9.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.1...v1.9.0) (2026-12-09)
+
+
+### Features
+
+* **observability:** add Loki job label and custom log dashboard ([0834a32](https://github.com/karthikeyan-karuppiah/home-lab/commit/0834a32d764c99c3f4d2fe0be0a9995e7cd21790))
+
+
+### Bug Fixes
+
+* **observability:** migrate Grafana password to file secret ([f8a0dcc](https://github.com/karthikeyan-karuppiah/home-lab/commit/f8a0dcc1e70f4a9e2db6d412baa756b2bf43dbbb))
+* **observability:** migrate Grafana password to file secret ([853c388](https://github.com/karthikeyan-karuppiah/home-lab/commit/853c388230f9808293badaa0385ab8a4e4e1b8f5))
+* **observability:** use native Grafana /run.sh entrypoint and document compose-lint rules ([0356736](https://github.com/karthikeyan-karuppiah/home-lab/commit/03567367a786eebc1100387c2d754297cf56d047))
+
+
+### Documentation
+
+* auto-sync service catalog and matrices [skip ci] ([a5aa367](https://github.com/karthikeyan-karuppiah/home-lab/commit/a5aa367234d24013446c26a37472969ba90ae260))
+
 ## [1.8.1](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.0...v1.8.1) (2026-12-07)
 
 
