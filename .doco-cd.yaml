@@ -52,7 +52,7 @@ destroy:
 ---
 name: socket-proxy
 working_dir: apps/tnas/infrastructure/networksecurity/socket-proxy
-
+---
 # ---------- Document 3: Depends on the previous one ----------------
 # apps/tnas/infrastructure/telemetry/observability/.doco-cd.yml
 name: observability
