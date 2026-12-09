@@ -110,6 +110,7 @@ Key engineering trade-offs, empirical benchmarks, and evolutionary roadmaps are 
 | **[ADR-004](docs/adr/004-traefik-over-nginx-proxy-manager.md)** | Planned Migration: NPM $\rightarrow$ Traefik v3 | Roadmap to replace stateful UI "ClickOps" with declarative label routing, read-only `docker-socket-proxy`, and native HTTP metrics. |
 | **[ADR-005](docs/adr/005-authelia-over-pocket-id.md)** | Authelia over Pocket ID | Provides reverse-proxy `ForwardAuth` for non-OIDC apps and declarative YAML policy-as-code alongside Passkey/TOTP 2FA. |
 | **ADR-006** | Upgrade `wg-easy` to v15 | Eliminates `CL-0020` secret exposure in container env metadata by migrating admin auth and tunnel defaults to stateful SQLite storage backed by Restic. |
+| **ADR-007** | Adopt `wollomatic/socket-proxy` | Replaces `:ro` Docker socket mounts with zero-dependency, regex-filtered API proxying to prevent POSIX socket `send()` abuse and `GET /archive` exfiltration. |
 
 ---
 

@@ -225,11 +225,14 @@ services:
     configs:
       - source: alloy_config
         target: /etc/alloy/config.alloy
+    networks:
+      - default
+      - socket-proxy
 
     volumes:
       # CL-0001 (Excluded): Read-only Docker socket required by discovery.docker
       # to auto-discover running containers and labels across the TNAS host.
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # - /var/run/docker.sock:/var/run/docker.sock:ro - (ADR-007); API calls route via socket-proxy:2375
 
       # CL-0013 (Excluded): Read-only access to Docker JSON container log files
       # required by loki.source.docker to tail stdout/stderr streams directly.
@@ -237,7 +240,6 @@ services:
 
       # Read-only mount for Nginx Proxy Manager's JSON trace_access.log
       - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
-
 
     # Wait for Loki to start before shipping container log streams
     depends_on:
@@ -264,7 +266,8 @@ services:
 networks:
   proxy:
     external: true
-
+  socket-proxy:
+    external: true
 # ==============================================================================
 # Configs
 # ==============================================================================

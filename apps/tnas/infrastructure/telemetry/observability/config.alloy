@@ -1,19 +1,20 @@
 // =============================================================================
 // Grafana Alloy Configuration
-// Location: apps/tnas/observability/monitoring/config.alloy
+// Location: apps/tnas/infrastructure/telemetry/observability/config.alloy
 // =============================================================================
 // Discovers all running Docker containers on the TerraMaster NAS via the
-// read-only Docker socket, tails Nginx Proxy Manager's JSON trace access log,
-// filters out entries older than 12 hours, and ships live streams to Loki.
+// regex-filtered wollomatic/socket-proxy gateway, tails Nginx Proxy Manager's
+// JSON trace access log, filters out entries older than 12 hours, and ships
+// live streams to Loki.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
 // 1. Container Discovery
 // -----------------------------------------------------------------------------
-// Queries the host Docker daemon over the read-only Unix socket to find all
-// active containers automatically without hardcoding container IDs.
+// Queries the Docker Engine API over TCP via wollomatic/socket-proxy to find
+// active containers automatically without mounting /var/run/docker.sock.
 discovery.docker "containers" {
-  host = "unix:///var/run/docker.sock"
+  host = "http://socket-proxy:2375"
 }
 
 // -----------------------------------------------------------------------------
@@ -42,10 +43,11 @@ discovery.relabel "containers" {
 // -----------------------------------------------------------------------------
 // 3. Docker Container Log Collection
 // -----------------------------------------------------------------------------
-// Reads container stdout/stderr streams from /var/lib/docker/containers,
-// attaches a static "host=tnas" label, and passes entries to the drop filter.
+// Queries container metadata via wollomatic/socket-proxy, tails container
+// stdout/stderr streams from /var/lib/docker/containers, attaches a static
+// "host=tnas" label, and passes entries to the drop filter.
 loki.source.docker "default" {
-  host       = "unix:///var/run/docker.sock"
+  host       = "http://socket-proxy:2375"
   targets    = discovery.relabel.containers.output
   labels     = {"host" = "tnas"}
   forward_to = [loki.process.drop_old.receiver]
