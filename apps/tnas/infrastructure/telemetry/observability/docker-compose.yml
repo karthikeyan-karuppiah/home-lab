@@ -95,12 +95,14 @@ services:
       - default
       - proxy
 
-    environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD_FILE=/run/secrets/grafana_admin_password
     secrets:
       - grafana_admin_password
 
+    entrypoint: >
+        /bin/sh -c '
+        export GF_SECURITY_ADMIN_PASSWORD=$$(grep "^GF_SECURITY_ADMIN_PASSWORD=" /run/secrets/grafana_admin_password | cut -d"=" -f2-) &&
+        exec /usr/bin/dumb-init node server/index.mjs
+        '
     # Ensure metrics and log backends are initialized before Grafana starts
     depends_on:
       - prometheus
@@ -263,4 +265,4 @@ configs:
 
 secrets:
   grafana_admin_password:
-    file: ./docker-compose.env
+    file: ./docker-compose.enc.env
