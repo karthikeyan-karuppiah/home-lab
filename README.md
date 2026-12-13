@@ -249,7 +249,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **authelia** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **authelia** | `999:999` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
