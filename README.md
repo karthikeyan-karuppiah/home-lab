@@ -197,7 +197,7 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket |
+| **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
 | **prometheus** | `prom/prometheus` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
@@ -215,7 +215,7 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 
 | Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Docker Socket Log Collector) |
+| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & NPM Log Collector) |
 | **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via NPM) |
 | **Blocky DNS Proxy** | `53/udp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
