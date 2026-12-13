@@ -1,26 +1,30 @@
 # ==============================================================================
 # Doco-CD GitOps Controller Configuration
-# Location: .doco-cd.yaml
 # ==============================================================================
 #
-# This file contains MULTIPLE YAML DOCUMENTS separated by "---".
+# Architecture Decision:
+# ----------------------
+# We use auto-discovery as the primary way to manage stacks under apps/.
+# This keeps the configuration simple and scalable.
 #
-# Why we split into multiple documents:
-# ------------------------------------
-# 1. Auto-discovery (first document) finds and deploys every Compose stack
-#    under apps/ automatically (including socket-proxy).
-# 2. The second document makes the observability stack explicitly depend on
-#    the auto-discovered "socket-proxy" stack, so the shared network is
-#    created first.
+# However, one ordering constraint exists:
+#   - socket-proxy must be deployed first because it creates the shared
+#     internal Docker network that other stacks (especially observability)
+#     attach to.
 #
-# How Doco-CD handles this:
-# -------------------------
-# - Auto-discovered stacks + explicit ones are combined.
-# - `depends_on` works with auto-discovered names.
-# - Independent stacks still deploy in parallel.
+# Solution:
+# ---------
+# - Let auto-discovery handle all stacks (including socket-proxy).
+# - Override only the observability stack using a nested .doco-cd.yml
+#   to declare the dependency on "socket-proxy".
+#
+# This avoids duplicate stack name errors while still enforcing the
+# required deployment order.
+#
+# See: https://doco.cd/Deploy-Settings/#auto-discovery
+#      https://doco.cd/Deploy-Settings/#nested-config-overrides
 # ==============================================================================
 
-# ---------- Document 1: Shared settings + Auto-discovery ----------
 working_dir: apps
 
 auto_discovery:
@@ -33,10 +37,3 @@ build:
 
 destroy:
   prune_images: true
-
-# ---------- Document 2: Only the stack that needs ordering ----------
----
-name: observability
-working_dir: apps/tnas/infrastructure/telemetry/observability
-depends_on:
-  - socket-proxy   # ← comes from auto-discovery

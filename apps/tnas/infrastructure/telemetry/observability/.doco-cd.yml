@@ -1,0 +1,5 @@
+# Override for the auto-discovered "observability" stack
+# Ensures socket-proxy is deployed first (creates the shared network)
+
+depends_on:
+  - socket-proxy
