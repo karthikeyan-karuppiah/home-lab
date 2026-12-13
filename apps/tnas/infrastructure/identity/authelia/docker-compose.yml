@@ -1,76 +1,65 @@
-# ==============================================================================
-# Authelia + Redis Stack
-# Location: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
-# ==============================================================================
-# This stack provides Single Sign-On (SSO) and Two-Factor Authentication (2FA)
-# for all services behind Nginx Proxy Manager.
-#
-# Architecture role:
-#   WireGuard → Blocky → Nginx Proxy Manager → Authelia → Application (Navidrome)
-#
-# Authelia acts as the gatekeeper. NPM asks Authelia "Is this user allowed?"
-# before forwarding traffic to any protected application.
-# ==============================================================================
-
 services:
 
   # --------------------------------------------------------------------------
   # Authelia - Authentication & Authorization Server
   # --------------------------------------------------------------------------
   authelia:
-    # Official Authelia image. We pin to a major version (4.39).
-    # Renovate will later open PRs when new versions appear.
     image: authelia/authelia:4.39@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
-
     container_name: authelia
     restart: unless-stopped
 
+    # CL-0007: Protect container root filesystem against unauthorized runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation via setuid/setgid binaries
     security_opt:
       - no-new-privileges:true
 
-    # Load secrets (AUTHELIA_SESSION_SECRET, AUTHELIA_STORAGE_ENCRYPTION_KEY,
-    # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET, etc.) from your environment file.
-    env_file:
-      - ./secrets.enc.env
+    # CL-0006: Drop all Linux kernel capabilities (none required for HTTP/OIDC service)
+    cap_drop:
+      - ALL
 
-    # Inject Git-tracked config files directly from the doco-cd repo checkout
-    # so changes pushed to Git automatically update the container.
+    tmpfs:
+      - /tmp
+
+    # CL-0020: Mount decrypted SOPS secrets file via Compose secrets instead of env_file
+    # so secrets are never exposed in `docker inspect` metadata.
+    secrets:
+      - authelia_secrets
+
+    # Custom startup wrapper bridging Docker Secrets to Authelia's {{ env "..." }} templates:
+    # 1. `set -a` automatically exports variables sourced from the RAM-mounted secret file.
+    # 2. `exec /app/entrypoint.sh` replaces the wrapper shell so Authelia retains PID 1
+    #    and handles OS signals (SIGTERM) cleanly.
+    entrypoint: >
+      /bin/sh -c '
+      set -a &&
+      . /run/secrets/authelia_secrets &&
+      set +a &&
+      exec /app/entrypoint.sh
+      '
+
     configs:
       - source: authelia_config
         target: /config/configuration.yml
       - source: authelia_users
         target: /config/users_database.yml
 
-    # Persistent runtime data (db.sqlite3, notification.txt) lives in this volume.
-    # On the NAS this path becomes permanent storage.
     volumes:
       - /Volume1/DockerAppsData/authelia/config:/config
 
-    # Authelia bridges two networks:
-    # - "proxy": Allows Nginx Proxy Manager to forward auth requests to Authelia.
-    # - "authelia-internal": Connects Authelia privately to its Redis session store.
     networks:
       - proxy
       - authelia-internal
 
     environment:
-      # Set your local timezone (important for logs and TOTP)
       TZ: Europe/Stockholm
-      # Enable Go template parsing so {{ env "..." }} works in configuration.yml
       X_AUTHELIA_CONFIG_FILTERS: template
 
-    # Wait until Redis passes its healthcheck and is ready to accept connections
-    # before starting Authelia. This prevents session connection errors on boot.
     depends_on:
       redis:
         condition: service_healthy
 
-    # --------------------------------------------------------------------------
-    # Healthcheck
-    # --------------------------------------------------------------------------
-    # This makes Authelia more patient during startup.
-    # If the "proxy" network is not ready yet (NPM still starting),
-    # Authelia will keep retrying instead of failing permanently.
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9091/api/health"]
       interval: 15s
@@ -96,32 +85,33 @@ services:
   # --------------------------------------------------------------------------
   # Redis - Session Storage
   # --------------------------------------------------------------------------
-  # Authelia needs a place to store active login sessions.
-  # Redis is fast and lightweight. We keep it simple for home use.
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: authelia-redis
     restart: unless-stopped
 
+    # CL-0007: Protect container root filesystem; RDB snapshots persist in /data
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
     security_opt:
       - no-new-privileges:true
 
-    # Save data to disk every 60 seconds if at least 1 key changed
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    tmpfs:
+      - /tmp
+
     command: redis-server --save 60 1 --loglevel warning
 
     volumes:
       - /Volume1/DockerAppsData/authelia/redis:/data
 
-    # Keep Redis isolated on the private backend network so other containers
-    # on the shared "proxy" network cannot reach the session database.
     networks:
       - authelia-internal
 
-    # --------------------------------------------------------------------------
-    # Healthcheck
-    # --------------------------------------------------------------------------
-    # Verifies Redis is responsive and finished loading data from disk
-    # before allowing Authelia to start.
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -134,6 +124,7 @@ services:
         limits:
           cpus: '0.25'
           memory: 128M
+
     labels:
       docs.group: "Edge Ingress, Routing & Identity"
       docs.summary: "Micro-segmented session store on isolated authelia-internal network"
@@ -141,25 +132,9 @@ services:
       docs.internal_ports: "6379/tcp"
       docs.port.6379: "Layer 7 (TCP) | Internal only (authelia-internal isolated network)"
 
-
-# ==============================================================================
-# Configs
-# ==============================================================================
-# Mount configuration files directly from the Git repository checked out by
-# doco-cd, overriding any empty/default files in the persistent NAS volume.
-# ==============================================================================
-# ==============================================================================
-# Why users_database.enc.yml is SOPS-Encrypted
-# ==============================================================================
-# 1. No Template Engine: Authelia's X_AUTHELIA_CONFIG_FILTERS: template only
-#    processes configuration.yml—it reads users_database.yml as raw YAML,
-#    so {{ env "USER_PASSWORD_HASH" }} is treated as a literal invalid hash.
-# 2. Git Security: Committing unencrypted user files exposes PII (emails,
-#    usernames) and allows offline brute-forcing of Argon2id password hashes.
-# 3. GitOps Workflow: Encrypting users_database.enc.yml with SOPS lets us
-#    safely store real password hashes in Git while doco-cd automatically
-#    decrypts the file into /config/users_database.yml at deployment time.
-# ==============================================================================
+secrets:
+  authelia_secrets:
+    file: ./secrets.enc.env
 
 configs:
   authelia_config:
@@ -167,17 +142,9 @@ configs:
   authelia_users:
     file: ./config/users_database.enc.yml
 
-# ==============================================================================
-# Networks
-# ==============================================================================
 networks:
-  # External network created by the Nginx Proxy Manager stack.
-  # Docker Compose expects this network to already exist.
   proxy:
     external: true
     name: proxy
-
-  # Isolated internal network solely for Authelia <-> Redis communication.
-  # Setting "internal: true" blocks external routing and isolates session data.
   authelia-internal:
     internal: true

@@ -3,10 +3,11 @@
 # SUPPRESSED in the report but do not fail the exit code.
 
 rules:
-  # doco-cd needs the Docker socket to manage containers
+  # doco-cd and socket-proxy require controlled access to the host Docker socket
   CL-0001:
     exclude_services:
       app: "Required by doco-cd to control Docker on the TNAS host"
+      socket-proxy: "Required by wollomatic/socket-proxy to mediate read-only GET discovery (ADR-007)"
 
   # WireGuard needs these capabilities to manage the VPN interface / kernel module
   CL-0011:
@@ -16,6 +17,11 @@ rules:
   CL-0024:
     exclude_services:
       wg-easy: "Required for WireGuard kernel module (SYS_MODULE)"
+
+  # Services that require root UID/GID (0:0) to access TerraMaster TOS host sockets or /Volume1 paths
+  CL-0018:
+    exclude_services:
+      socket-proxy: "Required to read root-owned /var/run/docker.sock on TerraMaster TOS"
 
   # Renovate reads the token from a Docker secret at runtime.
   # The rule still flags the name RENOVATE_TOKEN inside the entrypoint script.
