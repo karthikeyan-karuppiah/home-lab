@@ -249,7 +249,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **authelia** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **authelia** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
@@ -280,7 +280,6 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
-| **authelia** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
 | **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
