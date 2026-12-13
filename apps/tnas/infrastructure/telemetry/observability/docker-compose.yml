@@ -254,11 +254,11 @@ services:
 
     labels:
       docs.group: "Observability & Telemetry Plane"
-      docs.summary: "OpenTelemetry/Loki collector shipping structured JSON stdout traces via read-only Docker socket"
+      docs.summary: "OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery"
+      docs.url: ""
       docs.name: "Grafana Alloy"
       docs.internal_ports: "12345/tcp"
-      docs.port.12345: "Layer 7 (HTTP) | Internal only (Docker Socket Log Collector)"
-
+      docs.port.12345: "Layer 7 (HTTP) | Internal only (Container & NPM Log Collector)"
 
 # ==============================================================================
 # Networks

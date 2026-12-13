@@ -1,9 +1,10 @@
 # How Each Connection Works Across Your Compose Files
 
-Your containers connect across **three distinct network layers**:
+Your containers connect across **four distinct network layers**:
 1. **Layer 1 — External Host / LAN Layer (`192.168.1.100`):** Uses host ports for VPN entry, DNS resolution, and reverse proxy ingress.
 2. **Layer 2 — Shared Internal Docker Bridge (`proxy`):** Where containers talk directly by container name with zero host ports exposed.
 3. **Layer 3 — Micro-Segmented Backend Network (`authelia-internal`):** An `internal: true` network isolating Authelia's Redis session store from every other container.
+4. **Layer 4 — Micro-Segmented Control Plane Network (`socket-proxy`):** An `internal: true` network mediating regex-filtered, read-only Docker Engine API discovery (`:2375`) for Grafana Alloy (and future Traefik v3) without exposing `/var/run/docker.sock`.
 
 ---
 
@@ -48,6 +49,18 @@ Your containers connect across **three distinct network layers**:
 │  │  │  authelia-redis (Zero external/LAN access, isolated from proxy net)   │  │  │
 │  │  └───────────────────────────────────────────────────────────────────────┘  │  │
 │  └─────────────────────────────────────────────────────────────────────────────┘  │
+│                                                                                   │
+│  ┌─────────────────────────────────────────────────────────────────────────────┐  │
+│  │  Layer 4: Micro-Segmented Docker API Network ("socket-proxy")               │  │
+│  │                                                                             │  │
+│  │  ┌───────────────────────┐   6. GET Metadata   ┌─────────────────────────┐  │  │
+│  │  │     grafana-alloy     │ ──────────────────► │  wollomatic/socket-proxy│  │  │
+│  │  │  (Metadata Discovery) │ ◄────────────────── │    (Internal :2375)     │  │  │
+│  │  └───────────────────────┘   200 OK (Regex)    └────────────┬────────────┘  │  │
+│  └─────────────────────────────────────────────────────────────┼───────────────┘  │
+│                                                                │ :ro Unix Socket  │
+│                                                                ▼                  │
+│                                                     [ /var/run/docker.sock ]      │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -55,7 +68,7 @@ Your containers connect across **three distinct network layers**:
 
 ## Step-by-Step Packet Flow in Your Exact Compose Files
 
-When you open `http://music.home:8080` on your iPhone over 5G, traffic travels through these five steps:
+When you open `http://music.home:8080` on your iPhone over 5G, traffic travels through these five user-plane steps, while telemetry discovery runs across step six:
 
 ### 1. iPhone $\rightarrow$ `wg-easy` (Host Port `51820/udp`)
 * **In your Compose file:** `ports: - "51820:51820/udp"` and `sysctls: - net.ipv4.ip_forward=1`.
@@ -81,9 +94,13 @@ When you open `http://music.home:8080` on your iPhone over 5G, traffic travels t
 * **In your Compose file:** `networks: - authelia-internal` defined with `internal: true`, attached **only** to `authelia` and `redis` (`container_name: authelia-redis`).
 * **What happens:** When Authelia validates or creates your SSO session in Step 4, it reads and writes session tokens to **`redis:6379`** over this isolated backend network. Because `authelia-redis` is not on the `proxy` network and exposes no host ports, no other container on your NAS can query or tamper with active login sessions.
 
+### 6. `alloy` $\leftrightarrow$ `socket-proxy` (Internal `socket-proxy` Network)
+* **In your Compose files:** `networks: - socket-proxy` defined with `internal: true`, attached **only** to `socket-proxy` (`wollomatic/socket-proxy:1.10.0`) and `alloy` (plus `traefik` in the future per [ADR-004](adr/004-traefik-over-nginx-proxy-manager.md)).
+* **What happens:** Instead of mounting `/var/run/docker.sock` directly into `alloy`, Alloy queries **`http://socket-proxy:2375`** over this isolated control-plane network to discover running container IDs and labels. `socket-proxy` verifies that the caller resolves to `alloy` (`-allowfrom=alloy`) and matches only read-only `GET` metadata paths (`containers/json`, `networks`, `events`), blocking `/archive`, `/exec`, `/logs`, and all write requests while Alloy tails container log files directly from TerraMaster's `/Volume1/@apps/DockerEngine/DockerData/containers` (`:ro`) mount.
+
 ---
 
-## Why This Three-Layer Design Is Smart
+## Why This Four-Layer Design Is Smart
 
 1. **External / VPN entry (`51820`, `53`, `8080`, `8443`)** uses **host ports** so your iPhone's OS networking stack can reach WireGuard, Blocky DNS, and NPM directly over the VPN tunnel.
 2. **Backend services (`authelia`, `navidrome`, `wg-easy` UI)** stay on the **internal `proxy` Docker network** with zero host ports exposed—meaning nobody on your home LAN or VPN can bypass NPM + Authelia by hitting `192.168.1.100:4533` or `192.168.1.100:51821` directly.

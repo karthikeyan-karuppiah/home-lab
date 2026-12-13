@@ -35,6 +35,51 @@ To eliminate direct socket exposure while satisfying strict `compose-lint` and T
 3. **Method & Path Allowlisting:** Only `HEAD` and `GET` requests matching exact discovery endpoints are forwarded to the Docker daemon. All `POST`, `PUT`, `DELETE`, `/exec`, `/logs`, and `/archive` paths return `403 Forbidden` or `405 Method Not Allowed`.
 4. **Direct File Log Tailing (`loki.source.file`):** Alloy uses `socket-proxy` strictly for lightweight metadata discovery (`discovery.docker`) and tails container stdout/stderr directly from `/var/lib/docker/containers:ro`. This avoids long-lived HTTP streaming timeouts through the proxy and removes `/logs` from the allowed API surface.
 
+### Sequence Diagram: Metadata Discovery & Policy Enforcement
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Alloy as 🪵 Grafana Alloy<br/>(socket-proxy net)
+    participant Proxy as 🛡️ wollomatic/socket-proxy<br/>(Internal :2375)
+    participant Daemon as 🔌 Docker Engine<br/>(/var/run/docker.sock :ro)
+    participant Disk as 🗄️ TerraMaster Storage<br/>(@apps/DockerEngine/... :ro)
+    participant Loki as 📜 Grafana Loki<br/>(RAM tmpfs :3100)
+
+    rect rgb(30, 41, 59)
+        Note over Alloy,Daemon: Stage 1: API Version Negotiation & Health Ping
+        Alloy->>Proxy: HEAD /_ping (TCP :2375)
+        Proxy->>Proxy: Verify client DNS/IP (-allowfrom=alloy) & -allowHEAD
+        Proxy->>Daemon: Forward HEAD /_ping via Unix socket
+        Daemon-->>Proxy: 200 OK (API v1.46)
+        Proxy-->>Alloy: 200 OK
+    end
+
+    rect rgb(30, 27, 75)
+        Note over Alloy,Daemon: Stage 2: Filtered Container & Network Metadata Discovery
+        Alloy->>Proxy: GET /v1.46/containers/json & /networks
+        Proxy->>Proxy: Match path against -allowGET regex
+        Proxy->>Daemon: Forward read-only GET discovery query
+        Daemon-->>Proxy: JSON container IDs, names & labels
+        Proxy-->>Alloy: 200 OK (Metadata payload)
+    end
+
+    rect rgb(69, 26, 3)
+        Note over Alloy,Proxy: Stage 3: Zero-Trust Blocking (Exploit / Exfiltration Prevention)
+        Alloy->>Proxy: GET /v1.46/containers/{id}/archive (or POST /exec)
+        Proxy->>Proxy: Path/Method rejected by allowlist
+        Proxy-->>Alloy: 403 Forbidden / 405 Method Not Allowed (Logged as WARN)
+    end
+
+    rect rgb(6, 78, 59)
+        Note over Alloy,Loki: Stage 4: Direct Read-Only File Tailing & Log Ingestion
+        Alloy->>Disk: Tail /var/lib/docker/containers/{id}/{id}-json.log (:ro)
+        Disk-->>Alloy: Stream raw JSON log lines (tail_from_end)
+        Alloy->>Alloy: Unwrap JSON (stage.docker) & drop entries >12h
+        Alloy->>Loki: Push structured logs via HTTP POST (:3100)
+    end
+```
+
 ---
 
 ## 3. Configuration Reference

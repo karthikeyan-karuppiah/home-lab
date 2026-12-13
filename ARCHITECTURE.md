@@ -35,6 +35,7 @@ The lab architecture is structured as a zero-trust network bubble isolated from 
 1. **Perimeter Minimization**: The internet edge firewall drops all inbound protocol payloads except for authenticated WireGuard UDP packets hitting port `51820`.
 2. **Name Resolution Interception**: Once attached to the tunnel subnet (or configured via local DNS), client traffic routes name evaluation through **Blocky**. This intercepts tracking domains and resolves `*.home.lab` locally while proxying external lookups upstream via strict DNS-over-HTTPS (DoH).
 3. **Layer 7 Routing & Single Sign-On Consolidation**: Downstream application containers map local boundaries exclusively to internal Docker networks with zero direct host ports exposed. Access to individual services is managed by **Nginx Proxy Manager**, which evaluates host headers (e.g., `music.home.lab:8443`), attaches an `X-Request-ID` (`$trace_id`) correlation header, enforces 2FA through **Authelia**, and passes authenticated `Remote-User` identity headers to backends.
+4. **Control Plane & Docker Socket Isolation (`wollomatic/socket-proxy`)**: Infrastructure consumers requiring container awareness (such as **Grafana Alloy** and the planned **Traefik v3** ingress) are prohibited from mounting `/var/run/docker.sock` directly—even with `:ro` permissions, which fail to restrict POSIX `send()` calls over Unix domain sockets. Instead, read-only metadata discovery routes over an isolated `socket-proxy` bridge network (`internal: true`) to `wollomatic/socket-proxy:2375`, which enforces client DNS/IP allowlisting (`-allowfrom=alloy`) and strict `GET`-only regular expression filtering (blocking `/archive`, `/exec`, `/logs`, and all write verbs).
 
 ---
 
@@ -45,6 +46,7 @@ To enforce container statelessness and guarantee zero configuration drift, stora
 * **Persistent Volatile State (`/Volume1/DockerAppsData`)**: Read-Write (`rw`) mounts allocated strictly for local runtime SQLite databases, Redis session snapshots, cryptographic peer keys, and Prometheus/Grafana state.
 * **Ephemeral Telemetry Buffer (`/loki` `tmpfs`)**: A `256M` in-memory `tmpfs` mount allocated to Grafana Loki with a 12-hour compactor retention window so live container logs never cause disk I/O wear or bloat on `/Volume1`.
 * **Immutable Media State (`/Volume1/homes/carthy_k/songs`)**: Mounted strictly with **Read-Only (`:ro`) permissions** to the media subsystem. This ensures that application software exploits cannot corrupt, rewrite, or wipe raw media libraries on the physical filesystem arrays.
+* **Read-Only Container Log Tail (`/Volume1/@apps/DockerEngine/DockerData/containers`)**: Mounted strictly **Read-Only (`:ro`)** from TerraMaster TOS's custom Docker data root into **Grafana Alloy**. Paired with `wollomatic/socket-proxy` for metadata discovery, Alloy tails container JSON `stdout`/`stderr` files directly from disk via `loki.source.file`, avoiding long-lived HTTP log streaming over the Docker Engine API.
 
 ---
 
@@ -166,8 +168,9 @@ With authorization confirmed, NPM completes the final internal hop:
 To troubleshoot multi-hop requests across the ingress, identity, and application layers without causing continuous write wear on NAS storage arrays, the observability stack runs a hybrid metrics-and-ephemeral-logs pipeline:
 
 * **Time-Series Metrics (`prometheus` → `grafana`)**: Scrapes service health and DNS telemetry (such as Blocky's `:4000/metrics` endpoint) into persistent TSDB storage on `/Volume1/DockerAppsData/prometheus/data` to evaluate multi-window SLO burn rates and trigger mobile alerts.
-* **Zero-Disk-Wear Log Aggregation (`alloy` → `loki` → `grafana`)**:
-  1. **Discovery & Collection**: **Grafana Alloy** discovers all running containers via a read-only `/var/run/docker.sock` mount and tails JSON `stdout` streams from `/var/lib/docker/containers`.
-  2. **Age Filtering (`<12h`)**: A `loki.process` drop stage discards any historical container log entries older than 12 hours before transmission, preventing `HTTP 400` out-of-order/old-sample rejections during container restarts.
-  3. **Ephemeral RAM Storage**: **Grafana Loki** stores indexed log chunks inside a `256M` `tmpfs` RAM mount (`/loki`) with a 12-hour compactor retention policy (`retention_period: 12h`), keeping total memory overhead under ~500 MB while ensuring zero disk writes.
-  4. **3-Hop Correlation**: Querying `{container=~"nginx-proxy-manager|authelia|navidrome"} |= "<X-Request-ID>"` in Grafana Explore reconstructs the exact timeline of any request across NPM, Authelia, and Navidrome.
+* **Zero-Disk-Wear Log Aggregation (`socket-proxy` → `alloy` → `loki` → `grafana`)**:
+  1. **Regex-Filtered Container Discovery**: **Grafana Alloy** queries `http://socket-proxy:2375` (`wollomatic/socket-proxy`) over the internal-only `socket-proxy` bridge network—eliminating direct `/var/run/docker.sock` mounts while restricting API access to `HEAD /_ping` and read-only `GET` discovery endpoints (`containers/json`, `networks`, `events`, `version`).
+  2. **Direct File Tailing & JSON Unwrapping**: Using container IDs resolved via `discovery.docker`, Alloy tails JSON `stdout`/`stderr` files directly from TerraMaster's `/Volume1/@apps/DockerEngine/DockerData/containers` (`:ro`) via `loki.source.file` (`tail_from_end = true`) and unwraps Docker's log envelope with `stage.docker {}`.
+  3. **Age Filtering (`<12h`)**: A `loki.process` drop stage discards any historical container log entries older than 12 hours before transmission, preventing `HTTP 400` out-of-order/old-sample rejections during container restarts.
+  4. **Ephemeral RAM Storage**: **Grafana Loki** stores indexed log chunks inside a `256M` `tmpfs` RAM mount (`/loki`) with a 12-hour compactor retention policy (`retention_period: 12h`), keeping total memory overhead under ~500 MB while ensuring zero disk writes.
+  5. **3-Hop Correlation**: Querying `{container=~"nginx-proxy-manager|authelia|navidrome"} |= "<X-Request-ID>"` in Grafana Explore reconstructs the exact timeline of any request across NPM, Authelia, and Navidrome.
