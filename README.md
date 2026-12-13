@@ -275,7 +275,8 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 
 | Service | Mount Type | Source | Container Target | Mode |
 | :--- | :--- | :--- | :--- | :--- |
-| **alloy** | `bind` | `/var/lib/docker/containers` | `/var/lib/docker/containers` | `ro` (Read-Only) |
+| **alloy** | `bind` | `/Volume1/@apps/DockerEngine/DockerData/containers` | `/var/lib/docker/containers` | `ro` (Read-Only) |
+| **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
 | **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
