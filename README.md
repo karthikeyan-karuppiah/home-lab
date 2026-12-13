@@ -23,79 +23,84 @@ This repository implements an infrastructure-as-code (IaC) methodology to enforc
 ---
 
 ### 🌐 Zero-Trust Network & Traffic Flow
-
 ```mermaid
 flowchart TB
     classDef external fill:#1e293b,stroke:#94a3b8,color:#f8fafc,stroke-width:2px
     classDef perimeter fill:#0f172a,stroke:#38bdf8,color:#f8fafc,stroke-width:2px
-    classDef security fill:#1e1b4b,stroke:#818cf8,color:#f8fafc,stroke-width:2px
-    classDef core fill:#064e3b,stroke:#34d399,color:#f8fafc,stroke-width:2px
-    classDef obs fill:#451a03,stroke:#fbbf24,color:#f8fafc,stroke-width:2px
-    classDef storage fill:#27272a,stroke:#a1a1aa,color:#f8fafc,stroke-width:2px
+    classDef security  fill:#1e1b4b,stroke:#818cf8,color:#f8fafc,stroke-width:2px
+    classDef core      fill:#064e3b,stroke:#34d399,color:#f8fafc,stroke-width:2px
+    classDef obs       fill:#451a03,stroke:#fbbf24,color:#f8fafc,stroke-width:2px
+    classDef storage   fill:#27272a,stroke:#a1a1aa,color:#f8fafc,stroke-width:2px
 
-    Client["📱 Remote / LAN Client<br/>(AllowedIPs: 192.168.1.0/24, 10.8.0.0/24)"]:::external
-    WAN(("🌐 Public Internet<br/>(Only 51820/udp Exposed)")):::external
+    Client["📱 Client<br/>LAN / Remote"]:::external
+    Internet(("🌐 Public Internet<br/>UDP 51820 only")):::external
 
-    subgraph TNAS ["🖥️ TerraMaster F4-424 Pro (TOS) — 192.168.1.110"]
+    subgraph TNAS ["🖥️ TerraMaster F4-424 Pro — 192.168.1.110"]
         direction TB
 
-        subgraph HostLayer ["Layer 1: Host Network Perimeter & DNS"]
+        %% 1. Entry
+        subgraph L1 ["1️⃣ Entry Layer"]
             direction LR
-            WG["1️⃣ WireGuard (wg-easy)<br/>UDP :51820 | Injects DNS 10.8.0.1"]:::perimeter
-            DNS["2️⃣ Blocky DNS<br/>UDP/TCP :53 | Resolves *.home.lab → .110"]:::security
+            WG["WireGuard (wg-easy)<br/>:51820"]:::perimeter
+            DNS["Blocky DNS<br/>:53"]:::security
         end
 
-        subgraph ProxyLayer ["Layer 2: Shared 'proxy' Bridge Network"]
-            direction TB
-            NPM["3️⃣ Nginx Proxy Manager<br/>L7 Host Routing & $trace_id (:8080 / :8443)"]:::perimeter
-            Auth["4️⃣ Authelia IdP<br/>ForwardAuth / SSO / 2FA (:9091)"]:::security
-            Navi["🎵 Navidrome Media Core<br/>Internal :4533 | Remote-User SSO (:ro Media)"]:::core
+        %% 2. Edge + Auth (Redis now lives here)
+        subgraph L2 ["2️⃣ Edge & Auth Layer (proxy network)"]
+            direction LR
+            NPM["Nginx Proxy Manager<br/>:8080 / :8443"]:::perimeter
+            Auth["Authelia<br/>:9091"]:::security
+            Redis["Authelia Redis<br/>:6379"]:::security
         end
 
-        subgraph IsolatedLayer ["Layer 3: Micro-Segmented 'authelia-internal'"]
-            Redis["🗄️ Authelia Redis<br/>Internal :6379 (Zero Proxy Access)"]:::security
+        %% 3. Application
+        subgraph L3 ["3️⃣ Application Layer"]
+            Navi["Navidrome<br/>:4533"]:::core
         end
 
-        subgraph Observability ["Observability & SRE Plane"]
-            Prom["📈 Prometheus<br/>(Metrics & SLO Rules :9090)"]:::obs
-            Alloy["🪵 Grafana Alloy<br/>(Docker Socket Log Collector)"]:::obs
-            Loki["📜 Grafana Loki<br/>(12h Ephemeral RAM Store :3100)"]:::obs
-            Graf["📊 Grafana<br/>(Dashboards, Alerts & Log Trace :3000)"]:::obs
+        %% 4. Observability + controlled Docker access
+        subgraph OBS ["📊 Observability Plane"]
+            direction LR
+            Alloy["Grafana Alloy"]:::obs
+            Loki["Loki (12h)"]:::obs
+            Prom["Prometheus"]:::obs
+            Graf["Grafana"]:::obs
         end
 
-        subgraph ControlPlane ["GitOps & Backup Plane"]
-            Doco["🔄 Doco-CD<br/>(Pull-Based GitOps Agent)"]:::core
-            Restic["💾 Restic Backup<br/>(Daily Encrypted Snapshots)"]:::storage
-            Vol[("🗄️ /Volume1/DockerAppsData<br/>(WG, NPM, Authelia, Navidrome State)")]:::storage
+        %% 5. Control Plane (Socket Proxy lives closer to its consumers)
+        subgraph CTRL ["⚙️ Control Plane"]
+            direction LR
+            SockProxy["Socket Proxy<br/>:2375 (GET only)"]:::security
+            Doco["Doco-CD<br/>GitOps"]:::core
+            Restic["Restic Backup"]:::storage
         end
+
+        Vol[("🗄️ /Volume1/DockerAppsData")]:::storage
+        Sock[("🔌 /var/run/docker.sock")]:::storage
     end
 
-    B2[("☁️ Off-Site Object Storage<br/>(Encrypted 3-2-1 Backup)")]:::storage
+    Offsite[("☁️ Off-site Storage")]:::storage
 
-    %% Packet & Control Flows
-    Client -->|"Encrypted Tunnel (51820/udp)"| WAN
-    WAN -->|"Authenticated Handshake"| WG
-    WG <-->|"1. DNS Lookup (*.home.lab → .110)"| DNS
-    WG -->|"2. HTTP/S Request (:8080 / :8443)"| NPM
-    NPM <-->|"3. ForwardAuth + X-Request-ID (:9091)"| Auth
-    Auth <-->|"Session Lookup (:6379)"| Redis
-    NPM -->|"4. Authorized Traffic + Remote-User"| Navi
-    NPM -->|"4. Authorized Traffic"| Graf
+    %% Main traffic
+    Client --> Internet --> WG
+    WG <--> DNS
+    WG --> NPM
+    NPM <--> Auth
+    Auth <--> Redis
+    NPM --> Navi
+    NPM --> Graf
 
-    %% Observability & Storage Flows
-    DNS -.->|"Scrape :4000/metrics"| Prom
-    Prom -->|"Evaluate SLO Burn Rate"| Graf
-    NPM -.->|"JSON stdout (X-Request-ID)"| Alloy
-    Auth -.->|"JSON stdout (X-Request-ID)"| Alloy
-    Navi -.->|"JSON stdout (X-Request-ID)"| Alloy
-    Alloy -->|"Push Filtered Logs (<12h)"| Loki
-    Loki -->|"LogQL Trace Queries (:3100)"| Graf
-    Vol --- WG
-    Vol --- NPM
-    Vol --- Auth
-    Vol --- Navi
-    Vol -->|":ro Mount"| Restic
-    Restic -->|"Client-Side AES-256"| B2
+    %% Observability
+    NPM & Auth & Navi -.-> Alloy
+    Alloy --> Loki --> Graf
+    DNS -.-> Prom --> Graf
+    Alloy --> SockProxy
+    SockProxy --> Sock
+
+    %% Control
+    Doco --> Sock
+    Vol --- WG & NPM & Auth & Navi
+    Vol --> Restic --> Offsite
 ```
 ---
 ### 📐 Architecture Decision Records (ADRs)
@@ -110,6 +115,7 @@ Key engineering trade-offs, empirical benchmarks, and evolutionary roadmaps are 
 | **[ADR-004](docs/adr/004-traefik-over-nginx-proxy-manager.md)** | Planned Migration: NPM $\rightarrow$ Traefik v3 | Roadmap to replace stateful UI "ClickOps" with declarative label routing, read-only `docker-socket-proxy`, and native HTTP metrics. |
 | **[ADR-005](docs/adr/005-authelia-over-pocket-id.md)** | Authelia over Pocket ID | Provides reverse-proxy `ForwardAuth` for non-OIDC apps and declarative YAML policy-as-code alongside Passkey/TOTP 2FA. |
 | **ADR-006** | Upgrade `wg-easy` to v15 | Eliminates `CL-0020` secret exposure in container env metadata by migrating admin auth and tunnel defaults to stateful SQLite storage backed by Restic. |
+| **ADR-007** | Adopt `wollomatic/socket-proxy` | Replaces `:ro` Docker socket mounts with zero-dependency, regex-filtered API proxying to prevent POSIX socket `send()` abuse and `GET /archive` exfiltration. |
 
 ---
 

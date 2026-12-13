@@ -1,0 +1,70 @@
+# ==============================================================================
+# Docker Socket Proxy - Granular Read-Only API Gateway (ADR-007)
+# Location: apps/tnas/security/socket-proxy/docker-compose.yml
+# ==============================================================================
+# Mediates read-only Docker Engine API access over an internal bridge network
+# for Grafana Alloy and Traefik v3 without exposing /var/run/docker.sock.
+# ==============================================================================
+
+services:
+  socket-proxy:
+    image: wollomatic/socket-proxy:1.10.0
+    container_name: socket-proxy
+    restart: unless-stopped
+
+    # Runs as root (0:0) strictly to read /var/run/docker.sock on TerraMaster TOS
+    user: "0:0"
+
+    # CL-0007: Protect container root filesystem against runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    networks:
+      - socket-proxy
+
+    volumes:
+      # CL-0001 (Excluded): Sole container permitted to bind the host Docker socket
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+    command:
+      - -loglevel=info
+      # Client Authorization: Resolves 'alloy' via Docker internal DNS and drops
+      # connections from any other container IP on the socket-proxy network.
+      # (Update to -allowfrom=alloy,traefik when migrating to Traefik v3 per ADR-004)
+      - -allowfrom=alloy
+      - -listenip=0.0.0.0
+      - -port=2375
+      - -shutdowngracetime=5
+      - -watchdoginterval=3600
+      - -stoponwatchdog
+
+      # Endpoint Authorization: Allow ONLY read-only container discovery, events,
+      # and health checks. Implicitly blocks all POST/PUT/DELETE, /exec, and /archive calls.
+      - -allowGET=/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|events|version|_ping)
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Minimal resource footprint for Go static proxy binary
+          cpus: '0.25'
+          memory: 64M
+
+    labels:
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Zero-dependency regex-filtered Docker API proxy isolating socket access"
+      docs.name: "Docker Socket Proxy"
+      docs.internal_ports: "2375/tcp"
+      docs.port.2375: "Layer 7 (HTTP) | Internal only (Filtered Docker Engine API)"
+
+networks:
+  socket-proxy:
+    name: socket-proxy
+    driver: bridge
+    internal: true

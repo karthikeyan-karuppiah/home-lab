@@ -1,7 +1,41 @@
+# ==============================================================================
+# Doco-CD GitOps Controller Configuration
+# Location: .doco-cd.yaml
+# ==============================================================================
+#
+# This file contains MULTIPLE YAML DOCUMENTS separated by "---".
+# This is intentional and the officially supported way in Doco-CD to define
+# several deployments from a single configuration file.
+#
+# Why we split into multiple documents:
+# ------------------------------------
+# 1. Auto-discovery (first document) finds and deploys every Compose stack
+#    under apps/ automatically.
+# 2. The two explicit documents below force a specific deployment order:
+#    socket-proxy must start first (it creates the shared internal network),
+#    then observability can attach to that network.
+#
+# How Doco-CD handles this:
+# -------------------------
+# - Each document (separated by ---) is treated as an independent deployment.
+# - Auto-discovered stacks + these explicit ones are combined.
+# - `depends_on` only works across these named deployments (it does not wait
+#   for container health — use Compose-level depends_on for that).
+# - Independent stacks still deploy in parallel.
+#
+# See: https://doco.cd/Deploy-Settings/  (Multiple service deployments + depends_on)
+# ==============================================================================
+
+# ---------- Document 1: Shared settings + Auto-discovery ----------
+# Root directory scanned for docker-compose.yml files
 working_dir: apps
+
+# Automatically detect Compose stacks up to 6 subdirectories deep
+# (e.g., apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml)
 auto_discovery:
   enabled: true
   depth: 6
+
 # Build configurations to bypass cache and pull fresh base images
 build:
   no_cache: true
@@ -10,3 +44,17 @@ build:
 # Optional: Configuration for tearing down resources
 destroy:
   prune_images: true # Remove all unused images not just dangling ones
+
+# ---------- Document 2: Explicit ordered deployment ----------
+# Explicit ordered deployments (these will also be picked up / override discovery for these names)
+# Ensures 'socket-proxy' initializes and creates the shared internal 'socket-proxy'
+# bridge network BEFORE 'observability' (Grafana Alloy) attempts to attach to it.
+---
+name: socket-proxy
+working_dir: apps/tnas/infrastructure/networksecurity/socket-proxy
+---
+# ---------- Document 3: Depends on the previous one ----------------
+# apps/tnas/infrastructure/telemetry/observability/.doco-cd.yml
+name: observability
+depends_on:
+  - socket-proxy
