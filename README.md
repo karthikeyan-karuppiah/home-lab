@@ -249,14 +249,14 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **authelia** | `default` | No | No | None | `no-new-privileges:true` |
+| **authelia** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **nginx-proxy-manager** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **redis** | `default` | No | No | None | `no-new-privileges:true` |
+| **redis** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
 | **socket-proxy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **wg-easy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
@@ -280,6 +280,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
+| **authelia** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
 | **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
@@ -300,6 +301,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **prometheus** | `bind` | `/Volume1/DockerAppsData/prometheus/data` | `/prometheus` | `rw` (Read-Write) |
 | **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **redis** | `bind` | `/Volume1/DockerAppsData/authelia/redis` | `/data` | `rw` (Read-Write) |
+| **redis** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
 | **socket-proxy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
 | **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
