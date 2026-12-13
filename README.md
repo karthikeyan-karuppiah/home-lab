@@ -249,14 +249,14 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | Service | User | Read-Only Root | Privileged | Cap Drop | Security Opts |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **authelia** | `999:999` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **authelia** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **nginx-proxy-manager** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **redis** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **redis** | `999:999` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
 | **socket-proxy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **wg-easy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
