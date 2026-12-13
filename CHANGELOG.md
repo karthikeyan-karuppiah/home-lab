@@ -1,5 +1,56 @@
 # Changelog
 
+## [1.9.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.1...v1.9.0) (2026-12-13)
+
+
+### Features
+
+* **observability:** add Loki job label and custom log dashboard ([0834a32](https://github.com/karthikeyan-karuppiah/home-lab/commit/0834a32d764c99c3f4d2fe0be0a9995e7cd21790))
+* **security:** adopt wollomatic/socket-proxy for granular Docker API access ([4dc8260](https://github.com/karthikeyan-karuppiah/home-lab/commit/4dc8260397b74b8bb690d03422abd238955d7e56)), closes [#45](https://github.com/karthikeyan-karuppiah/home-lab/issues/45)
+* **security:** adopt wollomatic/socket-proxy for granular Docker API… ([2360ce8](https://github.com/karthikeyan-karuppiah/home-lab/commit/2360ce8735d91a7bdd4645bfc69d4f10e54a0c41))
+
+
+### Bug Fixes
+
+* **auth:** grant SETUID and SETGID capabilities to Authelia for setpriv step-down! ([ccfae27](https://github.com/karthikeyan-karuppiah/home-lab/commit/ccfae2709fbd4419baa58acd0a6cb9baf2a1c53b))
+* **auth:** migrate Authelia secrets.enc.env to Docker Secrets and harden containers ([997fa53](https://github.com/karthikeyan-karuppiah/home-lab/commit/997fa5324b2de71e81ce3c0c5a09730129eea0cc))
+* **auth:** move user 999:999 from authelia to redis service ([b074d2f](https://github.com/karthikeyan-karuppiah/home-lab/commit/b074d2f7281b476ea1da66600e8fc557f6471ad4))
+* **auth:** remove read_only rootfs from authelia to resolve startup check failure ([025e669](https://github.com/karthikeyan-karuppiah/home-lab/commit/025e6692c4f4a38fd312715dc75afc1dc7aba79b))
+* **auth:** restore Doco-CD SOPS env_file decryption for Authelia ([693fcf1](https://github.com/karthikeyan-karuppiah/home-lab/commit/693fcf1bf705a65d59bbb6d9750802d849778706))
+* **auth:** run authelia-redis as non-root user 999:999 to bypass setpriv under cap_drop ALL ([be3f578](https://github.com/karthikeyan-karuppiah/home-lab/commit/be3f578c13b6b932fc49a18c8662ad4b18a5980c))
+* **auth:** safely export KEY=VALUE secrets in Authelia entrypoint wrapper ([5610fd7](https://github.com/karthikeyan-karuppiah/home-lab/commit/5610fd7a564a0d137a6cfb9a42c65955425f9f4f))
+* **doco-cd:** resolve duplicate socket-proxy name and keep deployment order ([fb14cc7](https://github.com/karthikeyan-karuppiah/home-lab/commit/fb14cc75428861fde54be3ada0e3b866286a1bad))
+* **dococd:** Added missing yaml seperator ([97c873f](https://github.com/karthikeyan-karuppiah/home-lab/commit/97c873fdaf61d50b6dfd5be8599426f77b2f98e7))
+* **gitops:** remove explicit deployments block from .doco-cd.yaml ([6c299fc](https://github.com/karthikeyan-karuppiah/home-lab/commit/6c299fc72005bbeed51f136e10304f4bf438b4a7))
+* **observability:** migrate Grafana password to file secret ([f8a0dcc](https://github.com/karthikeyan-karuppiah/home-lab/commit/f8a0dcc1e70f4a9e2db6d412baa756b2bf43dbbb))
+* **observability:** migrate Grafana password to file secret ([853c388](https://github.com/karthikeyan-karuppiah/home-lab/commit/853c388230f9808293badaa0385ab8a4e4e1b8f5))
+* **observability:** mount TerraMaster DockerData containers path in Alloy ([803ce35](https://github.com/karthikeyan-karuppiah/home-lab/commit/803ce355b8385d5be20279c6fb708d7a55cac560))
+* **observability:** use native Grafana /run.sh entrypoint and document compose-lint rules ([0356736](https://github.com/karthikeyan-karuppiah/home-lab/commit/03567367a786eebc1100387c2d754297cf56d047))
+* **security:** allow container /logs streaming for Alloy in socket-proxy ([4ea3f50](https://github.com/karthikeyan-karuppiah/home-lab/commit/4ea3f506951772a92d5da6f799a94d0625c1d104))
+* **security:** allow Docker SDK /_ping and /networks discovery in socket-proxy ([bc961bf](https://github.com/karthikeyan-karuppiah/home-lab/commit/bc961bf85749a8763baab17eea86ed04311d24b5))
+* **security:** replace invalid -port flag with -proxyport in socket-proxy ([d374be5](https://github.com/karthikeyan-karuppiah/home-lab/commit/d374be5cff3da57d893711ef5a6ea44e7056fa5a))
+
+
+### Documentation
+
+* auto-sync service catalog and matrices [skip ci] ([dfb264d](https://github.com/karthikeyan-karuppiah/home-lab/commit/dfb264dd8bd2717318694fd1d1616ba0260de46d))
+* auto-sync service catalog and matrices [skip ci] ([b2cc33c](https://github.com/karthikeyan-karuppiah/home-lab/commit/b2cc33cdff732b15197072a2227d7566c49e914d))
+* auto-sync service catalog and matrices [skip ci] ([5d0d15b](https://github.com/karthikeyan-karuppiah/home-lab/commit/5d0d15b253eeb8b86cef5f025c6a332fd956914b))
+* auto-sync service catalog and matrices [skip ci] ([6da82a7](https://github.com/karthikeyan-karuppiah/home-lab/commit/6da82a728cffea26dcaee2967aefaae321dfce71))
+* auto-sync service catalog and matrices [skip ci] ([5c6ffe6](https://github.com/karthikeyan-karuppiah/home-lab/commit/5c6ffe69ea9d0d5086eea909801fda3dc54359ac))
+* auto-sync service catalog and matrices [skip ci] ([3b96af6](https://github.com/karthikeyan-karuppiah/home-lab/commit/3b96af6be583d9fcf1875f5bf90e18a9a084f5ba))
+* auto-sync service catalog and matrices [skip ci] ([548760d](https://github.com/karthikeyan-karuppiah/home-lab/commit/548760d1c32d3adbc28f922c8af9debe2267f6ea))
+* auto-sync service catalog and matrices [skip ci] ([31538b7](https://github.com/karthikeyan-karuppiah/home-lab/commit/31538b7cf7c6eb14beb61bc773286a52220c7042))
+* auto-sync service catalog and matrices [skip ci] ([a5aa367](https://github.com/karthikeyan-karuppiah/home-lab/commit/a5aa367234d24013446c26a37472969ba90ae260))
+* **ci:** update network and flow diagram with the proxy ([c22f615](https://github.com/karthikeyan-karuppiah/home-lab/commit/c22f615af2bdf4cece1dc731d05504d5ad83a9ca))
+* **readme:** clarify pull-based observability flows in architecture diagram ([1b75608](https://github.com/karthikeyan-karuppiah/home-lab/commit/1b75608dd7f09bb1d902337ccd337c423bd03dc6))
+* **security:** add Mermaid sequence diagram to docs/socket-proxy.md ([78c1fe5](https://github.com/karthikeyan-karuppiah/home-lab/commit/78c1fe5f3cda0ee90a683129a5bc37033e6665cd))
+
+
+### Code Refactoring
+
+* **observability:** tail container logs via file discovery over socket-proxy ([e093969](https://github.com/karthikeyan-karuppiah/home-lab/commit/e0939696688a02f4afbd1c27c7044d016b1e8a1c))
+
 ## [1.8.1](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.0...v1.8.1) (2026-12-07)
 
 
