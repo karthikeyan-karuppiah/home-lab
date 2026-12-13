@@ -230,16 +230,16 @@ services:
       - socket-proxy
 
     volumes:
-      # CL-0001 (Excluded): Read-only Docker socket required by discovery.docker
-      # to auto-discover running containers and labels across the TNAS host.
-      # - /var/run/docker.sock:/var/run/docker.sock:ro - (ADR-007); API calls route via socket-proxy:2375
+      # Direct /var/run/docker.sock mount intentionally omitted (ADR-007); container
+      # discovery queries route over TCP via wollomatic/socket-proxy:2375 instead.
+      # Mounts TerraMaster TOS's custom Docker data root read-only so Alloy's
+      # loki.source.file component can tail container JSON stdout/stderr logs directly
+      # from disk without streaming log payloads over the Docker Engine API.
+      - /Volume1/@apps/DockerEngine/DockerData/containers:/var/lib/docker/containers:ro
 
-      # CL-0013 (Excluded): Read-only access to Docker JSON container log files
-      # required by loki.source.docker to tail stdout/stderr streams directly.
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-
-      # Read-only mount for Nginx Proxy Manager's JSON trace_access.log
-      #- /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
+      # Read-only mount of Nginx Proxy Manager's custom JSON access log so Alloy can
+      # ingest edge ingress entries and propagate X-Request-ID ($trace_id) into Loki.
+      - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
 
     # Wait for Loki to start before shipping container log streams
     depends_on:
