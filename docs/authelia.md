@@ -121,6 +121,23 @@ Both devices hit the exact same TrueNAS backend, but their browser networking en
 
 To satisfy iOS WebKit's security requirements, you must generate a **Local Root CA** and sign a **SAN Wildcard Certificate** valid for **825 days or fewer** (Apple's strict maximum validity period for leaf certificates).
 
+---
+
+## 5. Secrets Management & Container Hardening Architecture
+
+To comply with `compose-lint` (OWASP / CIS Docker Benchmark) while maintaining seamless GitOps deployments via **Doco-CD**, the Authelia and Redis containers enforce strict runtime isolation alongside SOPS secret decryption:
+
+### SOPS Secret Handling (`secrets.enc.env` vs. `users_database.enc.yml`)
+* **`./config/users_database.enc.yml` (`configs:`):** Mounted directly into `/config/users_database.yml`. Doco-CD decrypts SOPS-encrypted `configs:` files at deployment time so Authelia reads plaintext Argon2id password hashes without exposing them in Git.
+* **`./secrets.enc.env` (`env_file:`):** Holds `AUTHELIA_SESSION_SECRET`, `AUTHELIA_STORAGE_ENCRYPTION_KEY`, and `AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET`.
+  > **Important — Doco-CD SOPS Decryption Behavior:** `secrets.enc.env` must remain under `env_file:` rather than Compose `secrets:`. Doco-CD (`v0.88.0`) natively decrypts SOPS files referenced under `env_file:` and `configs:`, whereas arbitrary files mounted under `secrets:` are passed through untouched as encrypted ciphertext—which causes Authelia's startup schema validation to fail. (`CL-0020` is explicitly suppressed for `authelia` in `.compose-lint.yaml` for this reason.)
+
+### Runtime Hardening (`read_only` & `cap_drop: [ALL]`)
+* **Authelia (`authelia`):** Runs with `read_only: true`, `tmpfs: [/tmp]`, `no-new-privileges: true`, and `cap_drop: [ALL]` paired with `cap_add: [SETUID, SETGID]` so Authelia's entrypoint (`setpriv`) can step down from `root` to the unprivileged `authelia` user at boot. *(Note: Harmless `chown: /config/*.yml: Read-only file system` warnings during startup occur because Docker `configs:` mounts are read-only.)*
+* **Session Store (`authelia-redis`):** Runs directly as `user: "999:999"` with `read_only: true`, `tmpfs: [/tmp]`, `no-new-privileges: true`, and `cap_drop: [ALL]` (zero capabilities added). Running directly as UID/GID `999` bypasses `redis-entrypoint.sh`'s `setpriv` call, preventing `setpriv: setresuid failed: Operation not permitted` errors on startup.
+
+---
+
 ### Step 1: Generate the Root CA and Wildcard Certificate on TrueNAS
 
 Run these commands in your TrueNAS shell:

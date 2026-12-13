@@ -28,6 +28,7 @@ rules:
   CL-0020:
     exclude_services:
       renovate: "Token is loaded at runtime from /run/secrets/renovate-token, not embedded as a literal"
+      authelia: "SOPS-encrypted secrets.enc.env is decrypted natively by Doco-CD at deployment time"
 
   # Services that intentionally bind ports on all interfaces (0.0.0.0)
   CL-0005:

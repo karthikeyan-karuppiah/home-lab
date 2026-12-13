@@ -1,9 +1,24 @@
+# ==============================================================================
+# Authelia + Redis Stack
+# Location: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
+# ==============================================================================
+# Provides Single Sign-On (SSO) and Two-Factor Authentication (TOTP / Passkeys)
+# for all services behind Nginx Proxy Manager.
+#
+# Architecture Flow:
+#   WireGuard -> Blocky -> Nginx Proxy Manager -> Authelia -> Application
+#
+# Authelia acts as the ForwardAuth gatekeeper. NPM queries Authelia to verify
+# active sessions before forwarding traffic to protected backend applications.
+# ==============================================================================
+
 services:
 
   # --------------------------------------------------------------------------
   # Authelia - Authentication & Authorization Server
   # --------------------------------------------------------------------------
   authelia:
+    # Official Authelia v4.39 image pinned to an immutable SHA-256 digest (CL-0019)
     image: authelia/authelia:4.39@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54
     container_name: authelia
     restart: unless-stopped
@@ -23,47 +38,49 @@ services:
       - SETUID
       - SETGID
 
+    # Ephemeral scratch space required when read_only: true is enabled
     tmpfs:
       - /tmp
 
-    # CL-0020: Mount decrypted SOPS secrets file via Compose secrets instead of env_file
-    # so secrets are never exposed in `docker inspect` metadata.
-    secrets:
-      - authelia_secrets
+    # CL-0020 (Excluded): Doco-CD natively decrypts SOPS-encrypted env_file entries
+    # into process memory at deployment time (secrets: mounts are not SOPS-decrypted).
+    env_file:
+      - ./secrets.enc.env
 
-    # Custom startup wrapper bridging Docker Secrets to Authelia's {{ env "..." }} templates:
-    # Reads each KEY=VALUE line from /run/secrets/authelia_secrets safely (preserving special
-    # characters) and exports it into process memory before exec'ing Authelia.
-    entrypoint: >
-      /bin/sh -c '
-      while IFS="=" read -r key val; do
-        case "$$key" in ""|\#*) continue ;; esac
-        export "$$key=$$val"
-      done < /run/secrets/authelia_secrets &&
-      exec /app/entrypoint.sh
-      '
-
+    # Inject Git-tracked config files directly from the Doco-CD checkout so changes
+    # pushed to main automatically update the container without manual NAS edits.
     configs:
       - source: authelia_config
         target: /config/configuration.yml
       - source: authelia_users
         target: /config/users_database.yml
 
+    # Persistent runtime data (db.sqlite3, notification.txt) stored on TerraMaster NAS
     volumes:
       - /Volume1/DockerAppsData/authelia/config:/config
 
+    # Authelia bridges two networks:
+    # - "proxy": Allows Nginx Proxy Manager to forward auth sub-requests to Authelia.
+    # - "authelia-internal": Connects Authelia privately to its Redis session store.
     networks:
       - proxy
       - authelia-internal
 
     environment:
+      # Local timezone for audit logs and TOTP drift tolerance
       TZ: Europe/Stockholm
+      # Enable Go template parsing so {{ env "..." }} works inside configuration.yml
       X_AUTHELIA_CONFIG_FILTERS: template
 
+    # Wait until Redis passes its healthcheck before starting Authelia
     depends_on:
       redis:
         condition: service_healthy
 
+    # --------------------------------------------------------------------------
+    # Healthcheck
+    # --------------------------------------------------------------------------
+    # Verifies Authelia's HTTP health endpoint is responsive on internal port 9091
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9091/api/health"]
       interval: 15s
@@ -74,6 +91,7 @@ services:
     deploy:
       resources:
         limits:
+          # CL-0026: Cap CPU/RAM usage during Argon2id password hashing
           cpus: '0.50'
           memory: 256M
 
@@ -87,9 +105,10 @@ services:
 
 
   # --------------------------------------------------------------------------
-  # Redis - Session Storage
+  # Redis - Micro-Segmented Session Storage
   # --------------------------------------------------------------------------
   redis:
+    # Official Redis 7 Alpine image pinned to an immutable SHA-256 digest (CL-0019)
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: authelia-redis
     restart: unless-stopped
@@ -109,17 +128,25 @@ services:
     cap_drop:
       - ALL
 
+    # Ephemeral scratch space required when read_only: true is enabled
     tmpfs:
       - /tmp
 
+    # Persist RDB snapshots to disk every 60 seconds if at least 1 key changed
     command: redis-server --save 60 1 --loglevel warning
 
     volumes:
       - /Volume1/DockerAppsData/authelia/redis:/data
 
+    # Keep Redis isolated on the private backend network so other containers
+    # on the shared "proxy" network cannot reach the session database.
     networks:
       - authelia-internal
 
+    # --------------------------------------------------------------------------
+    # Healthcheck
+    # --------------------------------------------------------------------------
+    # Verifies Redis is responsive before allowing Authelia to boot
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -130,6 +157,7 @@ services:
     deploy:
       resources:
         limits:
+          # CL-0026: Minimal footprint for lightweight session storage
           cpus: '0.25'
           memory: 128M
 
@@ -140,19 +168,30 @@ services:
       docs.internal_ports: "6379/tcp"
       docs.port.6379: "Layer 7 (TCP) | Internal only (authelia-internal isolated network)"
 
-secrets:
-  authelia_secrets:
-    file: ./secrets.enc.env
 
+# ==============================================================================
+# Configs
+# ==============================================================================
+# Mount configuration files directly from the Git repository checked out by
+# Doco-CD, overriding any default files in the persistent NAS volume.
+# ==============================================================================
 configs:
   authelia_config:
     file: ./config/configuration.yml
   authelia_users:
     file: ./config/users_database.enc.yml
 
+
+# ==============================================================================
+# Networks
+# ==============================================================================
 networks:
+  # External bridge network created by the Nginx Proxy Manager stack
   proxy:
     external: true
     name: proxy
+
+  # Isolated internal network solely for Authelia <-> Redis communication.
+  # Setting "internal: true" blocks external routing and isolates session data.
   authelia-internal:
     internal: true
