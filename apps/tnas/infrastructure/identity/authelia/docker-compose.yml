@@ -15,9 +15,13 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # CL-0006: Drop all Linux kernel capabilities (none required for HTTP/OIDC service)
+    # CL-0006: Drop all capabilities and grant only SETUID/SETGID required by
+    # Authelia's entrypoint (setpriv) to step down from root to the authelia user.
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
 
     tmpfs:
       - /tmp
