@@ -1,6 +1,6 @@
 # ==============================================================================
 # Docker Socket Proxy - Granular Read-Only API Gateway (ADR-007)
-# Location: apps/tnas/security/socket-proxy/docker-compose.yml
+# Location: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
 # ==============================================================================
 # Mediates read-only Docker Engine API access over an internal bridge network
 # for Grafana Alloy and Traefik v3 without exposing /var/run/docker.sock.
@@ -34,13 +34,15 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
     command:
-      - -loglevel=info
+      - -loglevel=INFO
+
       # Client Authorization: Resolves 'alloy' via Docker internal DNS and drops
       # connections from any other container IP on the socket-proxy network.
       # (Update to -allowfrom=alloy,traefik when migrating to Traefik v3 per ADR-004)
       - -allowfrom=alloy
+
       - -listenip=0.0.0.0
-      - -port=2375
+      - -proxyport=2375
       - -shutdowngracetime=5
       - -watchdoginterval=3600
       - -stoponwatchdog
