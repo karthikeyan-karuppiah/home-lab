@@ -8,6 +8,10 @@ services:
     container_name: authelia
     restart: unless-stopped
 
+    # Run directly as the built-in redis user (999:999) so the entrypoint skips
+    # setpriv privilege step-down and works cleanly with cap_drop: [ALL].
+    user: "999:999"
+
     # CL-0007: Protect container root filesystem against unauthorized runtime modifications
     read_only: true
 
