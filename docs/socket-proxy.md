@@ -35,6 +35,14 @@ To eliminate direct socket exposure while satisfying strict `compose-lint` and T
 3. **Method & Path Allowlisting:** Only `HEAD` and `GET` requests matching exact discovery endpoints are forwarded to the Docker daemon. All `POST`, `PUT`, `DELETE`, `/exec`, `/logs`, and `/archive` paths return `403 Forbidden` or `405 Method Not Allowed`.
 4. **Direct File Log Tailing (`loki.source.file`):** Alloy uses `socket-proxy` strictly for lightweight metadata discovery (`discovery.docker`) and tails container stdout/stderr directly from `/var/lib/docker/containers:ro`. This avoids long-lived HTTP streaming timeouts through the proxy and removes `/logs` from the allowed API surface.
 
+### How Pull-Based Log Collection Actually Works (No Network Push)
+
+Application containers (`authelia`, `navidrome`, `blocky`) **never** send logs over the network to Grafana Alloy, and zero log payloads travel through `socket-proxy`. Instead, collection happens in three decoupled steps:
+
+1. **Docker Engine Writes Logs to Disk:** Application containers simply print to `stdout` / `stderr`. The host Docker Engine automatically captures those streams and writes JSON log files to `/Volume1/@apps/DockerEngine/DockerData/containers/<container-id>/<container-id>-json.log`.
+2. **`socket-proxy` Acts Only as a Metadata Directory:** Because Docker names log files using long random container IDs, Alloy queries `http://socket-proxy:2375` (`GET /containers/json` and `GET /networks`) purely to map each random ID to its human-readable container name and labels.
+3. **Alloy Tails Files Directly from Read-Only Storage:** Once Alloy resolves the container IDs, `loki.source.file` opens `/var/lib/docker/containers/<container-id>/<container-id>-json.log` directly from the `:ro` host mount, unwraps the JSON log envelope (`stage.docker {}`), drops entries older than 12 hours, and pushes clean batches to Loki (`http://loki:3100`). *(Nginx Proxy Manager's `trace_access.log` is tailed directly from `/Volume1/DockerAppsData/nginx-proxy/data/logs:ro` using the same file-tailing pipeline.)*
+
 ### Sequence Diagram: Metadata Discovery & Policy Enforcement
 
 ```mermaid

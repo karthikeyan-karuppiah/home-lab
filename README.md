@@ -91,10 +91,11 @@ flowchart TB
     NPM --> Graf
 
     %% Observability
-    NPM & Auth & Navi -.-> Alloy
+    Alloy -->|":ro File Tail"| DockerLogs
+    Alloy -->|"Metadata (:2375)"| SockProxy
     Alloy --> Loki --> Graf
-    DNS -.-> Prom --> Graf
-    Alloy --> |"Metadata (:2375)"| SockProxy
+    Prom -->|"Scrape :4000/metrics"| DNS
+    Prom --> Graf
     SockProxy --> Sock
 
     %% Control
