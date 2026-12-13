@@ -177,6 +177,7 @@ All services below are declaratively managed via Docker Compose and continuously
 | **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
 | **nginx-proxy-manager** | `jc21/nginx-proxy-manager` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
+| **socket-proxy** | `wollomatic/socket-proxy:1.10.0` | Internal only | Zero-dependency regex-filtered Docker API proxy isolating socket access |
 | **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
@@ -227,6 +228,7 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 | **Nginx Proxy Manager** | `81/tcp` | — | Layer 7 (HTTP) | Internal Proxy Rules Configuration |
 | **Prometheus Metrics** | `9090/tcp` | — | Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine |
 | **Authelia Redis** | `6379/tcp` | — | Layer 7 (TCP) | Internal only (authelia-internal isolated network) |
+| **Docker Socket Proxy** | `2375/tcp` | — | Layer 7 (HTTP) | Internal only (Filtered Docker Engine API) |
 | **WireGuard VPN** | `51820/udp` | `51820` | Layer 4 (UDP) | Mapped Gateway Cryptographic Entry |
 | **WireGuard VPN** | `51821/tcp` | — | Layer 7 (HTTP) | Internal Peer Management Portal |
 
@@ -255,6 +257,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **redis** | `default` | No | No | None | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
+| **socket-proxy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **wg-easy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 
 </details>
@@ -272,7 +275,6 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 
 | Service | Mount Type | Source | Container Target | Mode |
 | :--- | :--- | :--- | :--- | :--- |
-| **alloy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
 | **alloy** | `bind` | `/var/lib/docker/containers` | `/var/lib/docker/containers` | `ro` (Read-Only) |
 | **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
@@ -298,6 +300,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **redis** | `bind` | `/Volume1/DockerAppsData/authelia/redis` | `/data` | `rw` (Read-Write) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
+| **socket-proxy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
 | **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
 | **wg-easy** | `bind` | `/lib/modules` | `/lib/modules` | `ro` (Read-Only) |
 | **wg-easy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
