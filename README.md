@@ -46,7 +46,7 @@ flowchart TB
         end
 
         %% 2. Edge + Auth (Redis now lives here)
-        subgraph L2 ["2️⃣ Edge & Auth Layer (proxy & authelia-interna)"]
+        subgraph L2 ["2️⃣ Edge & Auth Layer (proxy & authelia-internal)"]
             direction LR
             NPM["Nginx Proxy Manager<br/>:8080 / :8443"]:::perimeter
             Auth["Authelia<br/>:9091"]:::security
