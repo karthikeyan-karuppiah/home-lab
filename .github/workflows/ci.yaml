@@ -153,7 +153,7 @@ jobs:
         uses: karthikeyan-karuppiah/devsecops-actions/lint-containers@v1.2.1
         with:
           yamllint-config-file: '.yamllint.yml'
-          enforce-compose-lint: 'false'
+          enforce-compose-lint: 'true'
 
   # ===========================================================================
   # Parallel Job 3: Threat Management — Secret Scanning (Gitleaks)
