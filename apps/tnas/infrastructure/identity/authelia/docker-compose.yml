@@ -32,14 +32,14 @@ services:
       - authelia_secrets
 
     # Custom startup wrapper bridging Docker Secrets to Authelia's {{ env "..." }} templates:
-    # 1. `set -a` automatically exports variables sourced from the RAM-mounted secret file.
-    # 2. `exec /app/entrypoint.sh` replaces the wrapper shell so Authelia retains PID 1
-    #    and handles OS signals (SIGTERM) cleanly.
+    # Reads each KEY=VALUE line from /run/secrets/authelia_secrets safely (preserving special
+    # characters) and exports it into process memory before exec'ing Authelia.
     entrypoint: >
       /bin/sh -c '
-      set -a &&
-      . /run/secrets/authelia_secrets &&
-      set +a &&
+      while IFS="=" read -r key val; do
+        case "$$key" in ""|\#*) continue ;; esac
+        export "$$key=$$val"
+      done < /run/secrets/authelia_secrets &&
       exec /app/entrypoint.sh
       '
 
