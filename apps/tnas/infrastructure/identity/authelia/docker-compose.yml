@@ -23,9 +23,6 @@ services:
     container_name: authelia
     restart: unless-stopped
 
-    # CL-0007: Protect container root filesystem against unauthorized runtime modifications
-    read_only: true
-
     # CL-0003: Prevent privilege escalation via setuid/setgid binaries
     security_opt:
       - no-new-privileges:true
@@ -37,10 +34,6 @@ services:
     cap_add:
       - SETUID
       - SETGID
-
-    # Ephemeral scratch space required when read_only: true is enabled
-    tmpfs:
-      - /tmp
 
     # CL-0020 (Excluded): Doco-CD natively decrypts SOPS-encrypted env_file entries
     # into process memory at deployment time (secrets: mounts are not SOPS-decrypted).
