@@ -1,0 +1,154 @@
+# ==============================================================================
+# Traefik v3 Reverse Proxy (ADR-004)
+# Location: apps/tnas/infrastructure/network/traefik/docker-compose.yml
+# ==============================================================================
+
+services:
+  traefik:
+    image: docker.io/traefik:v3.4.0
+    container_name: traefik
+    restart: unless-stopped
+    # Run as unprivileged user 'nobody' (UID/GID 65534) to limit container breakout impact
+    user: "65534:65534"
+
+    # --- Container Security Hardening ---
+    security_opt:
+      - no-new-privileges:true  # Prevent privilege escalation inside the container
+    cap_drop:
+      - ALL                     # Drop all Linux kernel capabilities (ports >1024 don't need NET_BIND_SERVICE)
+    read_only: true             # Mount root filesystem as read-only for immutability
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m  # Provide an in-memory writable /tmp without execution rights
+
+    # --- Resource Quotas ---
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.50'
+        reservations:
+          memory: 64M
+          cpus: '0.10'
+
+    # --- Port Mappings ---
+    # High unprivileged ports are used internally and mapped by the host/router
+    ports:
+      - "8080:8080"             # HTTP entrypoint
+      - "8443:8443"             # HTTPS entrypoint
+
+    # --- Docker Configs ---
+    configs:
+      - source: traefik_dynamic
+        target: /etc/traefik/dynamic/dynamic.yml  # Mount dynamic middlewares & TLS options
+
+    # --- Persistent & Local Volumes ---
+    volumes:
+      # 1. Reuse existing NPM Let's Encrypt certs strictly read-only (:ro).
+      #    Note: Ensure '65534:65534' has read access to live/ and archive/ on TNAS.
+      - /Volume1/DockerAppsData/nginx-proxy/letsencrypt:/etc/letsencrypt:ro
+
+      # 2. Pre-bundled local plugin directory for X-Request-ID UUID fallback
+      #    (avoids outbound GitHub downloads at boot on a read-only rootfs).
+      - ./plugins-local:/plugins-local:ro
+
+    environment:
+      - TZ=Europe/Stockholm
+
+    # --- Network Isolation ---
+    networks:
+      - proxy                   # Shared network for routing traffic to backend containers
+      - authelia-internal       # Isolated network for SSO/authentication checks
+      - socket-proxy-net        # Isolated network to reach the Docker Socket Proxy
+
+    command:
+      # --- Core & Dashboard ---
+      - "--global.checkNewVersion=false"
+      - "--global.sendAnonymousUsage=false"
+      - "--api.dashboard=true"  # Enable the web UI (exposed securely via router labels below)
+      - "--api.insecure=false"  # Never expose the dashboard on an unauthenticated port
+
+      # --- Local Plugin Registration (Offline / Read-Only Safe) ---
+      - "--experimental.localPlugins.request-id.moduleName=https://github.com"
+
+      # --- Entrypoints (HTTP -> HTTPS Redirect) ---
+      - "--entryPoints.web.address=:8080"
+      - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
+      - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
+      - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
+
+      # --- Entrypoints (HTTPS & Default Middlewares) ---
+      - "--entryPoints.websecure.address=:8443"
+      - "--entryPoints.websecure.http.tls=true"
+      - "--entryPoints.websecure.http.tls.options=modern@file"
+      # Chain: 1. Generate/Preserve X-Request-ID -> 2. Apply Security Headers
+      - "--entryPoints.websecure.http.middlewares=request-id@file,secure-headers@file"
+
+      # --- Docker Provider via Socket Proxy (ADR-007) ---
+      - "--providers.docker=true"
+      - "--providers.docker.endpoint=tcp://socket-proxy:2375"  # Avoid mounting raw /var/run/docker.sock
+      - "--providers.docker.exposedByDefault=false"            # Require explicit 'traefik.enable=true' per service
+      - "--providers.docker.network=proxy"                     # Default network used to reach target containers
+
+      # --- Dynamic File Provider ---
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"                          # Hot-reload changes without restarting Traefik
+
+      # --- Structured JSON Logging & X-Request-ID Tracing ---
+      - "--log.level=INFO"
+      - "--log.format=json"
+      - "--accesslog=true"
+      - "--accesslog.format=json"
+      - "--accesslog.fields.headers.defaultmode=drop"          # Drop sensitive headers (like Authorization/Cookies) by default
+      - "--accesslog.fields.headers.names.X-Request-ID=keep"   # Retain correlation ID for log tracing
+      - "--accesslog.fields.headers.names.User-Agent=keep"
+
+      # --- Native Prometheus Metrics (ADR-004) ---
+      - "--metrics.prometheus=true"
+      - "--metrics.prometheus.addEntryPointsLabels=true"
+      - "--metrics.prometheus.addServicesLabels=true"
+      - "--metrics.prometheus.entryPoint=metrics"
+      - "--entryPoints.metrics.address=:8082"                  # Internal-only metrics port (not published to host)
+
+    # --- Container Healthcheck ---
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]        # Uses Traefik's built-in CLI ping command
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    # --- Metadata & Self-Routing Labels ---
+    labels:
+      # Custom documentation/inventory labels for internal homelab dashboard
+      docs.group: "Edge Ingress, Routing & Identity"
+      docs.summary: "Declarative reverse proxy, SSL termination, Prometheus metrics, and X-Request-ID tracer"
+      docs.url: "https://home.lab"
+      docs.name: "Traefik v3"
+      docs.internal_ports: "8082/tcp"
+      docs.port.8080: "Layer 7 (HTTP) | Local Hostname Routing & HTTPS Redirect"
+      docs.port.8443: "Layer 7 (HTTPS) | Mapped for Local SSL Security Layers"
+      docs.port.8082: "Layer 7 (HTTP) | Internal Prometheus Metrics Endpoint"
+
+      # Traefik routing rules for its own dashboard
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.traefik-dashboard.rule: "Host(`traefik.home.lab`)"
+      traefik.http.routers.traefik-dashboard.entrypoints: "websecure"
+      traefik.http.routers.traefik-dashboard.service: "api@internal"
+      traefik.http.routers.traefik-dashboard.middlewares: "authelia@file"  # Protect dashboard behind Authelia SSO
+
+# ==============================================================================
+# Top-Level Configs & Networks
+# ==============================================================================
+configs:
+  traefik_dynamic:
+    file: ./config/dynamic.yml
+
+networks:
+  proxy:
+    name: proxy
+    driver: bridge              # Created and managed by this compose stack
+  authelia-internal:
+    external: true              # Pre-existing network managed by the Authelia stack
+  socket-proxy-net:
+    external: true              # Pre-existing network managed by the Socket Proxy stack

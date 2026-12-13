@@ -1,0 +1,68 @@
+# ==============================================================================
+# Traefik v3 Dynamic Configuration
+# Location: apps/tnas/infrastructure/network/traefik/config/dynamic.yml
+# ==============================================================================
+
+http:
+  middlewares:
+    # --------------------------------------------------------------------------
+    # 1. X-Request-ID Generator & Propagator ($trace_id Parity)
+    # --------------------------------------------------------------------------
+    # Replicates Nginx http_top.conf map:
+    #   - If client sends X-Request-ID -> preserves it.
+    #   - If client omits X-Request-ID -> generates a fresh 32-char UUID.
+    # Forwards X-Request-ID upstream to Authelia/apps AND returns it in response.
+    request-id:
+      plugin:
+        request-id:
+          headerName: "X-Request-ID"  # HTTP header key used to carry the correlation ID
+          override: false             # Keep existing ID if already supplied by an upstream proxy/client
+          addToResponse: true         # Echo the ID back in response headers for client-side debugging
+
+    # --------------------------------------------------------------------------
+    # 2. Authelia ForwardAuth Middleware (ADR-005)
+    # --------------------------------------------------------------------------
+    # Delegates authentication checks to Authelia before forwarding traffic to protected apps.
+    authelia:
+      forwardAuth:
+        # Internal Authelia ForwardAuth endpoint (reachable via 'authelia-internal' network)
+        address: "http://authelia:9091/api/authz/forward-auth"
+        trustForwardHeader: true      # Pass original X-Forwarded-* headers (Host, Proto, For, URI) to Authelia
+        authResponseHeaders:          # Identity headers copied from Authelia's 200 OK response to the backend app
+          - "Remote-User"
+          - "Remote-Groups"
+          - "Remote-Email"
+          - "Remote-Name"
+
+    # --------------------------------------------------------------------------
+    # 3. Baseline Security Headers
+    # --------------------------------------------------------------------------
+    # Applied globally on the 'websecure' entrypoint to harden browser behavior.
+    secure-headers:
+      headers:
+        stsSeconds: 31536000          # Enforce HTTPS via HSTS for 1 year (31,536,000 seconds)
+        stsIncludeSubdomains: true    # Apply HSTS policy to all subdomains (*.home.lab)
+        stsPreload: true              # Allow domain inclusion in browser HSTS preload lists
+        frameDeny: true               # Set X-Frame-Options: DENY to prevent clickjacking in iframes
+        contentTypeNosniff: true      # Set X-Content-Type-Options: nosniff to block MIME-type sniffing
+        browserXssFilter: true        # Enable legacy browser XSS protection header (X-XSS-Protection: 1; mode=block)
+        referrerPolicy: "strict-origin-when-cross-origin"  # Send full URL on same-origin, only origin on cross-origin
+
+# ==============================================================================
+# TLS Cipher/Protocol Hardening & Certificate Mapping
+# ==============================================================================
+tls:
+  options:
+    # Referenced by '--entryPoints.websecure.http.tls.options=modern@file'
+    modern:
+      minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops older TLS 1.2 and below)
+      sniStrict: true                 # Reject TLS handshakes that don't match a configured certificate hostname
+
+  # ----------------------------------------------------------------------------
+  # Existing NPM Wildcard / Multi-Domain Certificate
+  # ----------------------------------------------------------------------------
+  # Replace 'npm-1' with the exact folder name inside:
+  # /Volume1/DockerAppsData/nginx-proxy/letsencrypt/live/
+  certificates:
+    - certFile: /etc/letsencrypt/live/npm-1/fullchain.pem  # Public certificate chain
+      keyFile: /etc/letsencrypt/live/npm-1/privkey.pem     # Private key (must be readable by UID/GID 65534)
