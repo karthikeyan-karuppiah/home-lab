@@ -51,11 +51,9 @@ services:
       - -allowHEAD=/_ping
 
       # Endpoint Authorization: Allow ONLY unversioned /_ping and read-only container
-      # discovery, log streaming, network metadata, events, and version checks.
-      # Implicitly blocks all POST/PUT/DELETE, /exec, and /archive calls.
-      - -allowGET=(/_ping|/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/(json|logs))|networks|events|version|_ping))
-
-
+      # discovery, network metadata, events, and version checks.
+      # Implicitly blocks /logs, /archive, /exec, and all POST/PUT/DELETE calls.
+      - -allowGET=(/_ping|/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|networks|events|version|_ping))
 
     deploy:
       resources:

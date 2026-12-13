@@ -2,10 +2,9 @@
 // Grafana Alloy Configuration
 // Location: apps/tnas/infrastructure/telemetry/observability/config.alloy
 // =============================================================================
-// Discovers all running Docker containers on the TerraMaster NAS via the
-// regex-filtered wollomatic/socket-proxy gateway, tails Nginx Proxy Manager's
-// JSON trace access log, filters out entries older than 12 hours, and ships
-// live streams to Loki.
+// Discovers running Docker containers via wollomatic/socket-proxy, tails their
+// JSON log files directly from /var/lib/docker/containers alongside NPM's
+// JSON trace access log, filters entries older than 12 hours, and ships to Loki.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -18,12 +17,10 @@ discovery.docker "containers" {
 }
 
 // -----------------------------------------------------------------------------
-// 2. Label Extraction
+// 2. Label Extraction & Log File Path Mapping
 // -----------------------------------------------------------------------------
-// Docker exposes container names with a leading slash (e.g. "/authelia").
-// These rules strip the leading "/" and save the clean name under both the
-// "container" and "job" labels so {container="authelia"} and default Grafana
-// {job=~".+"} queries both work out of the box.
+// Strips leading slashes from container names, maps each container ID to its
+// read-only JSON log file under /var/lib/docker/containers, and attaches host=tnas.
 discovery.relabel "containers" {
   targets = discovery.docker.containers.targets
 
@@ -38,18 +35,34 @@ discovery.relabel "containers" {
     regex         = "/(.*)"
     target_label  = "job"
   }
+
+  rule {
+    source_labels = ["__meta_docker_container_id"]
+    target_label  = "__path__"
+    replacement   = "/var/lib/docker/containers/$1/$1-json.log"
+  }
+
+  rule {
+    target_label = "host"
+    replacement  = "tnas"
+  }
 }
 
 // -----------------------------------------------------------------------------
-// 3. Docker Container Log Collection
+// 3. Docker Container Log Collection (Direct Read-Only File Tail)
 // -----------------------------------------------------------------------------
-// Queries container metadata via wollomatic/socket-proxy, tails container
-// stdout/stderr streams from /var/lib/docker/containers, attaches a static
-// "host=tnas" label, and passes entries to the drop filter.
-loki.source.docker "default" {
-  host       = "http://socket-proxy:2375"
-  targets    = discovery.relabel.containers.output
-  labels     = {"host" = "tnas"}
+// Tails container JSON logs directly from disk from the end of the file,
+// avoiding long-lived HTTP stream timeouts through socket-proxy.
+loki.source.file "docker_logs" {
+  targets       = discovery.relabel.containers.output
+  tail_from_end = true
+  forward_to    = [loki.process.docker_parse.receiver]
+}
+
+// Unwraps Docker's JSON log wrapper (log, stream, time) so container stdout
+// payloads and timestamps match the schema expected by Grafana dashboards.
+loki.process "docker_parse" {
+  stage.docker {}
   forward_to = [loki.process.drop_old.receiver]
 }
 
@@ -58,7 +71,6 @@ loki.source.docker "default" {
 // -----------------------------------------------------------------------------
 // Tails NPM's custom JSON trace_access.log from the end of the file so edge
 // request_id entries appear in Loki alongside Navidrome's backend stream logs.
-// Includes both "container" and "job" labels to match the Docker stream schema.
 local.file_match "npm_trace" {
   path_targets = [{
     "__path__"  = "/var/log/npm/trace_access.log",
@@ -77,8 +89,8 @@ loki.source.file "npm_trace" {
 // -----------------------------------------------------------------------------
 // 5. Pre-Send Age Filter
 // -----------------------------------------------------------------------------
-// Drops historical log entries older than 12 hours on startup so Alloy
-// never triggers HTTP 400 "timestamp too old" rejections from Loki.
+// Drops historical log entries older than 12 hours so Alloy never triggers
+// HTTP 400 "entry too far behind" rejections from Loki.
 loki.process "drop_old" {
   stage.drop {
     older_than = "12h"
