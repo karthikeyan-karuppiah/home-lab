@@ -47,9 +47,13 @@ services:
       - -watchdoginterval=3600
       - -stoponwatchdog
 
-      # Endpoint Authorization: Allow ONLY read-only container discovery, events,
-      # and health checks. Implicitly blocks all POST/PUT/DELETE, /exec, and /archive calls.
-      - -allowGET=/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|events|version|_ping)
+      # Docker Go SDK initial API version negotiation ping
+      - -allowHEAD=/_ping
+
+      # Endpoint Authorization: Allow ONLY unversioned /_ping and read-only container
+      # discovery, network metadata, events, and version checks (blocks /archive & /exec).
+      - -allowGET=(^/_ping$|^/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|networks|events|version|_ping)$)
+
 
     deploy:
       resources:
