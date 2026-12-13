@@ -239,7 +239,7 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
 
       # Read-only mount for Nginx Proxy Manager's JSON trace_access.log
-      - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
+      #- /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
 
     # Wait for Loki to start before shipping container log streams
     depends_on:
