@@ -133,6 +133,9 @@ flowchart TB
 
 All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**.
 
+<details>
+<summary>Click to view full service catalog</summary>
+
 ### Edge Ingress, Routing & Identity
 
 | Service | Image & Tag | Internal URL | Description |
@@ -164,6 +167,8 @@ All services below are declaratively managed via Docker Compose and continuously
 | **grafana** | `grafana/grafana-oss` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
 | **prometheus** | `prom/prometheus` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
+
+</details>
 
 <!-- END_SERVICE_CATALOG -->
 
