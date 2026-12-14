@@ -8,7 +8,7 @@
 
 services:
   socket-proxy:
-    image: wollomatic/socket-proxy:1.10.0
+    image: wollomatic/socket-proxy:1.10.0@sha256:3d825f671a5a190741ad6bff645be1061bceb53eaa6517b185de869e226cb779
     container_name: socket-proxy
     restart: unless-stopped
 
