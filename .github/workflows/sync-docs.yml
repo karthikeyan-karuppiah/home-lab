@@ -291,4 +291,3 @@ jobs:
           add-paths: |
             README.md
             ARCHITECTURE.md
-
