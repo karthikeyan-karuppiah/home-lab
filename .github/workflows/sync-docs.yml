@@ -278,7 +278,7 @@ jobs:
       # STEP 8: Open or update a Pull Request with updated Markdown files
       # ------------------------------------------------------------------------
       - name: Create Pull Request for Updated Documentation
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v7.0.11
         with:
           commit-message: "docs: auto-sync service catalog and matrices"
           title: "docs: auto-sync service catalog and matrices"
