@@ -21,6 +21,7 @@ on:
 # Grant the runner permission to commit updated docs back to the repository
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   sync-docs:
@@ -274,11 +275,20 @@ jobs:
           EOF
 
       # ------------------------------------------------------------------------
-      # STEP 8: Commit and push updated Markdown files back to the branch
-      # "[skip ci]" prevents this bot commit from triggering an infinite CI loop
+      # STEP 8: Open or update a Pull Request with updated Markdown files
       # ------------------------------------------------------------------------
-      - name: Commit Updated Documentation
-        uses: stefanzweifel/git-auto-commit-action@v5.2.0
+      - name: Create Pull Request for Updated Documentation
+        uses: peter-evans/create-pull-request@v7
         with:
-          commit_message: "docs: auto-sync service catalog and matrices [skip ci]"
-          file_pattern: "README.md ARCHITECTURE.md"
+          commit-message: "docs: auto-sync service catalog and matrices"
+          title: "docs: auto-sync service catalog and matrices"
+          body: |
+            Automated documentation sync generated from Docker Compose definitions under `apps/tnas/`.
+
+            - Updates `README.md` and `ARCHITECTURE.md`
+          branch: docs/auto-sync
+          delete-branch: true
+          add-paths: |
+            README.md
+            ARCHITECTURE.md
+
