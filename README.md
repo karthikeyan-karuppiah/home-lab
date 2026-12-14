@@ -6,19 +6,26 @@ markdown
 [![PR Title Linter](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/pr-lint.yml/badge.svg)](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/pr-lint.yml)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](https://renovatebot.com)
 
-A declarative, GitOps-driven infrastructure monorepo for managing private network utilities, secure edge ingress, and media orchestration services deployed on an **Intel-powered TerraMaster F4-424 Pro** NAS cluster.
+A **GitOps-driven** infrastructure monorepo for a private home lab running on an Intel-powered **TerraMaster F4-424 Pro** NAS.
 
----
+Everything is declared as code, secrets are encrypted in Git with SOPS + age, and the live system is continuously reconciled by [Doco-CD](https://github.com/kimdre/doco-cd).
 
-## 🏗️ System Architecture & GitOps Workflow
+### What you get
+- **Zero-trust perimeter** — only WireGuard (UDP 51820) is exposed to the internet
+- **True GitOps** — push to `main` → Doco-CD reconciles the stack
+- **Supply-chain security** — Trivy, Gitleaks, compose-lint, digest pinning, Release Please
+- **Observability** — Prometheus + Grafana + Loki with end-to-end request tracing
+- **Clear decision history** — Architecture Decision Records for every major choice
 
-This repository implements an infrastructure-as-code (IaC) methodology to enforce an isolated **Split-Tunnel "Security Sandwich"** network topology.
+### Documentation Map
 
-* **Continuous Delivery**: Handled natively by **Doco-CD**, acting as an on-premise GitOps controller that continuously reconciles state updates from the `main` branch.
-* **Network Hardening**: Exposes a single cryptographic edge ingress point via WireGuard. All underlying infrastructure portals, databases, and application UIs are completely insulated from the public web.
-* **End-to-End Request Tracing**: Nginx Proxy Manager generates or preserves an `X-Request-ID` (`$trace_id`) at edge ingress and propagates it across Authelia and backend applications into an ephemeral 12-hour RAM-backed Loki log store.
-
-🔎 For a comprehensive packet journey mapping and security breakdown, see the [System Architecture Document](ARCHITECTURE.md).
+| Document | Description |
+|----------|-------------|
+| **[ARCHITECTURE.md](ARCHITECTURE.md)** | Full system design, security sandwich, and packet journey |
+| **[docs/adr/](docs/adr/)** | Architecture Decision Records (why each choice was made) |
+| **[docs/cicd.md](docs/cicd.md)** | CI/CD pipelines, scanning, and release process |
+| **[SECURITY.md](SECURITY.md)** | Threat model & vulnerability reporting |
+| **Service Catalog** | Running services (see below) |
 
 ---
 
@@ -104,66 +111,21 @@ flowchart TB
     Vol --> Restic --> Offsite
 ```
 ---
-### 📐 Architecture Decision Records (ADRs)
 
-Key engineering trade-offs, empirical benchmarks, and evolutionary roadmaps are documented in [`docs/adr/`](docs/adr/README.md):
+### Key Design Decisions
 
-| ID | Decision | Architectural Rationale |
-| :--- | :--- | :--- |
-| **[ADR-001](docs/adr/001-docker-compose-and-doco-cd-over-kubernetes.md)** | Preserve TOS + Docker Compose + Doco-CD | Protects native TerraMaster RAID/storage stability while maintaining GitOps parity ahead of a planned **Talos Linux Kubernetes** migration. |
-| **[ADR-002](docs/adr/002-sops-and-age-over-hashicorp-vault.md)** | Mozilla SOPS + `age` Secret Encryption | Enables zero-dependency encrypted secrets in Git with trivial bare-metal recovery and no circular bootstrap dependencies. |
-| **[ADR-003](docs/adr/003-wireguard-only-zero-trust-perimeter.md)** | WireGuard-Only Zero-Trust Perimeter | Eliminates public HTTP surface and resolves iOS battery drain empirically observed with Tailscale's userspace daemon. |
-| **[ADR-004](docs/adr/004-traefik-over-nginx-proxy-manager.md)** | Planned Migration: NPM $\rightarrow$ Traefik v3 | Roadmap to replace stateful UI "ClickOps" with declarative label routing, read-only `docker-socket-proxy`, and native HTTP metrics. |
-| **[ADR-005](docs/adr/005-authelia-over-pocket-id.md)** | Authelia over Pocket ID | Provides reverse-proxy `ForwardAuth` for non-OIDC apps and declarative YAML policy-as-code alongside Passkey/TOTP 2FA. |
-| **ADR-006** | Upgrade `wg-easy` to v15 | Eliminates `CL-0020` secret exposure in container env metadata by migrating admin auth and tunnel defaults to stateful SQLite storage backed by Restic. |
-| **ADR-007** | Adopt `wollomatic/socket-proxy` | Replaces `:ro` Docker socket mounts with zero-dependency, regex-filtered API proxying to prevent POSIX socket `send()` abuse and `GET /archive` exfiltration. |
+| Decision | Rationale |
+|----------|-----------|
+| Docker Compose + Doco-CD | Preserve native TOS storage/RAID while still having real pull-based GitOps |
+| SOPS + age | Zero-dependency encrypted secrets with easy bare-metal recovery |
+| WireGuard-only edge | No public HTTP surface; better mobile battery life than Tailscale |
+| Socket Proxy | No raw `docker.sock` mounts (even read-only) |
+| Planned Traefik migration | Move from ClickOps (NPM) to fully declarative routing |
 
----
-
-## 🚀 CI/CD Infrastructure & Automation Engineering
-
-This monorepo utilizes an advanced, decoupled multi-stage execution pipeline built under strict zero-trust parameters to guarantee supply chain integrity before host cluster synchronization.
-
-```text
-  [ Pull Request Opened ]
-             │
-             ├──► (Pipeline 3) PR Title Linter  ──► Checks Semantic Compliance
-             └──► (Pipeline 1) CI Engine        ──► Lint · Secrets · Compose Security · Image CVE/SBOM
-                                       │
-                              [ Merge to main ]
-                                       │
-                                       ▼
-                         (Pipeline 1) CI Success Gate
-                                       │
-                        (Artifact Transit Upload)
-                                       │
-                                       ▼
-                     (Pipeline 2) Release Management (CD)
-                                       │
-                                       ▼
-                       Google Release Please Automation
-```
-
-### 📋 Automated Pipeline Directory
-
-#### 1. Continuous Integration (`.github/workflows/ci.yml`)
-Runs asynchronously on all target pushes and active pull requests to fail-fast on bad configuration patterns.
-* **Secret Detection**: Gitleaks (full git history) and Trivy filesystem secret scanning to catch credential spills before merge.
-* **Docker Compose Security**: compose-lint (OWASP / CIS Docker Benchmark) checks for privileged mode, Docker socket mounts, dangerous capabilities, unbound ports, missing resource limits, and unsafe credential handling.
-* **Container Image Scanning**: Trivy scans images referenced in Compose files for CRITICAL/HIGH CVEs and generates CycloneDX SBOMs as workflow artifacts for supply-chain inventory.
-* **Static Code Analysis**: Hadolint for Dockerfile best practices and Yamllint for infrastructure YAML specifications.
-* **Compose Structure Validation**: `docker compose config` validates every Compose file for structural integrity before merge.
-* **Cross-Boundary Data Transit**: Packages verified metadata into a secure short-retention GitHub build artifact on successful runs.
-
-#### 2. Release Management (`.github/workflows/release.yml`)
-An event-driven CD pipeline configured to trigger cleanly via `workflow_run` only when the primary CI pipeline ends successfully on the `main` branch.
-* **State Verification**: Pulls and verifies the data integrity of the compiled metadata package generated upstream.
-* **Semantic Engine**: Executes **Google Release Please** to parse semantic version patterns, compile automated changelogs, and cut production GitHub releases.
-
-#### 3. PR Title Linter (`.github/workflows/pr-lint.yml`)
-An isolated workflow evaluating branch metadata to enforce **Conventional Commits** (`feat:`, `fix:`, `chore:`). This prevents unparseable merge commits from polluting historical lines or crashing the downstream release generator.
+→ Full ADRs with context and trade-offs: **[docs/adr/](docs/adr/)**
 
 ---
+
 
 <!-- BEGIN_SERVICE_CATALOG -->
 
@@ -311,3 +273,22 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 </details>
 
 <!-- END_STORAGE_MATRIX -->
+---
+
+### Security Highlights
+
+- Only **one** public port: WireGuard UDP 51820
+- All application UIs sit behind Authelia
+- No container mounts the real Docker socket
+- Secrets encrypted at rest in Git (SOPS + age)
+- Every PR is scanned for secrets, CVEs, and CIS Docker issues
+
+See **[SECURITY.md](SECURITY.md)** for the full threat model and reporting process.
+
+---
+
+### Contributing
+
+This is currently a personal infrastructure repository. If you want to reuse patterns or suggest improvements, feel free to open an issue or discussion.
+
+Please follow [Conventional Commits](https://www.conventionalcommits.org/) so the automated release process continues to work.

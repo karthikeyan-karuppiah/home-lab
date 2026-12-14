@@ -190,11 +190,10 @@ jobs:
       # ------------------------------------------------------------------------
       - name: Inject Generated Blocks into Markdown
         run: |
-          python3 -c '
-          import os, re
+          python3 - << 'EOF'
+          import os, re, textwrap
 
           def replace_block(filepath, marker, content_file, header=""):
-              # Safely skip if the Markdown file does not exist
               if not os.path.exists(filepath):
                   return
               with open(filepath, "r") as f:
@@ -202,69 +201,77 @@ jobs:
               with open(content_file, "r") as f:
                   table = f.read().strip()
 
-              # Combine optional section heading/intro with the generated table
-              full_block = f"{header.strip()}\n\n{table}".strip() if header else table
+              clean_header = textwrap.dedent(header).strip()
+              full_block = f"{clean_header}\n\n{table}".strip() if clean_header else table
+              if "<details>" in clean_header:
+                  full_block += "\n\n</details>"
 
-              # Match the opening comment, everything inside, and the closing comment
               pattern = rf"(<!-- BEGIN_{marker} -->).*?(<!-- END_{marker} -->)"
-              updated = re.sub(pattern, rf"\1\n\n{full_block}\n\n\2", text, flags=re.DOTALL)
+              updated = re.sub(
+                  pattern,
+                  lambda m: f"{m.group(1)}\n\n{full_block}\n\n{m.group(2)}",
+                  text,
+                  flags=re.DOTALL,
+              )
 
               with open(filepath, "w") as f:
                   f.write(updated)
 
-          # Define headings and explanatory text for each auto-generated section
           sections = [
               (
                   "SERVICE_CATALOG",
                   "/tmp/service-catalog.md",
-                  """## 🛠 Service Catalog & Specifications
+                  """
+                  ## 🛠 Service Catalog & Specifications
 
-          All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**."""
+                  All services below are declaratively managed via Docker Compose and continuously reconciled by **Doco-CD**. Container versions are tracked and bumped automatically by **Renovate**.
+
+                  <details>
+                  <summary>Click to view full service catalog</summary>
+                  """
               ),
               (
                   "PORT_MATRIX",
                   "/tmp/port-matrix.md",
-                  """## 📊 Network Topology & Port Matrix
+                  """
+                  ## 📊 Network Topology & Port Matrix
 
-          The host kernel enforces strict port boundaries. Only the WireGuard ingress port (`51820/udp`) is exposed to the public internet—all other services sit behind the VPN tunnel or on internal bridge networks.
+                  The host kernel enforces strict port boundaries. Only the WireGuard ingress port (`51820/udp`) is exposed to the public internet—all other services sit behind the VPN tunnel or on internal bridge networks.
 
-          <details>
-          <summary>Click to expand live port mappings & healthchecks</summary>"""
+                  <details>
+                  <summary>Click to expand live port mappings & healthchecks</summary>
+                  """
               ),
               (
                   "SECURITY_MATRIX",
                   "/tmp/security-matrix.md",
-                  """## 🔒 Container Security Posture
+                  """
+                  ## 🔒 Container Security Posture
 
-          Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-lint`) prior to merge. The table below reflects live privilege, capability-drop, and read-only root filesystem settings.
+                  Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-lint`) prior to merge. The table below reflects live privilege, capability-drop, and read-only root filesystem settings.
 
-          <details>
-          <summary>Click to view runtime hardening & capability flags</summary>"""
+                  <details>
+                  <summary>Click to view runtime hardening & capability flags</summary>
+                  """
               ),
               (
                   "STORAGE_MATRIX",
                   "/tmp/storage-matrix.md",
-                  """## 📂 Storage & Ephemeral RAM Strategy
+                  """
+                  ## 📂 Storage & Ephemeral RAM Strategy
 
-          Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are mounted read-only (`:ro`), and high-churn logs are buffered in ephemeral RAM (`tmpfs`) to prevent NAS disk wear.
+                  Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are mounted read-only (`:ro`), and high-churn logs are buffered in ephemeral RAM (`tmpfs`) to prevent NAS disk wear.
 
-          <details>
-          <summary>Click to view persistent mounts & tmpfs buffers</summary>"""
+                  <details>
+                  <summary>Click to view persistent mounts & tmpfs buffers</summary>
+                  """
               ),
           ]
 
           for target in ["README.md", "ARCHITECTURE.md"]:
               for marker, path, hdr in sections:
-                  # Close the <details> wrapper if the header opened one
-                  suffix = "\n\n</details>" if "<details>" in hdr else ""
                   replace_block(target, marker, path, hdr)
-                  if suffix and os.path.exists(target):
-                      with open(target, "r") as f:
-                          txt = f.read()
-                      txt = txt.replace(f"\n\n<!-- END_{marker} -->", f"{suffix}\n\n<!-- END_{marker} -->")
-                      with open(target, "w") as f:
-                          f.write(txt)
-          '
+          EOF
 
       # ------------------------------------------------------------------------
       # STEP 8: Commit and push updated Markdown files back to the branch
