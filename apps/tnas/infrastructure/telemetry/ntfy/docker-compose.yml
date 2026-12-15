@@ -1,0 +1,150 @@
+# ==============================================================================
+# Push Notification & Alerting Stack (ntfy + grafana-ntfy)
+# Location: apps/tnas/infrastructure/telemetry/ntfy/docker-compose.yml
+# ==============================================================================
+# Provides self-hosted, authenticated push notifications over WireGuard and
+# translates Grafana webhook JSON payloads into clean mobile notifications.
+# ==============================================================================
+
+services:
+
+  # --------------------------------------------------------------------------
+  # ntfy - Self-Hosted Push Notification Server
+  # --------------------------------------------------------------------------
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+    container_name: ntfy
+    restart: unless-stopped
+
+    # Overrides container UID/GID to prevent TerraMaster /Volume1 permission errors
+    user: "0:0"
+
+    # CL-0007: Lock container root filesystem against runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation via setuid/setgid binaries
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities (none required for HTTP server)
+    cap_drop:
+      - ALL
+
+    # Ephemeral RAM scratch space required when root filesystem is read-only
+    tmpfs:
+      - /tmp
+
+    # Attach 'proxy' for Nginx Proxy Manager ingress and 'ntfy-internal' for bridge traffic
+    networks:
+      - proxy
+      - ntfy-internal
+
+    # Persistent SQLite databases on NAS storage (included in Restic backups)
+    volumes:
+      - /Volume1/DockerAppsData/ntfy/cache:/var/cache/ntfy # Queues missed messages while offline
+      - /Volume1/DockerAppsData/ntfy/data:/var/lib/ntfy    # Stores users, passwords, and access tokens
+
+    environment:
+      - TZ=Europe/Stockholm
+      - NTFY_BASE_URL=https://home.lab # External URL used by mobile app & attachment links
+      - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db # SQLite path for message cache
+      - NTFY_AUTH_FILE=/var/lib/ntfy/user.db     # SQLite path for user/token authentication
+      - NTFY_AUTH_DEFAULT_ACCESS=deny-all        # Blocks all unauthenticated reads and writes
+      - NTFY_BEHIND_PROXY=true                   # Trusts X-Forwarded-* headers from Nginx Proxy Manager
+
+    command:
+      - serve
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Prevent runaway CPU/memory usage on host NAS
+          cpus: '0.25'
+          memory: 256M
+
+    # Metadata parsed by sync-docs.yml to auto-generate README service tables
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Self-hosted authenticated push notification server reachable over WireGuard"
+      docs.url: "https://home.lab"
+      docs.name: "ntfy Push Server"
+      docs.internal_ports: "80/tcp"
+      docs.port.80: "Layer 7 (HTTP) | Internal Push Server (routed via NPM)"
+
+  # --------------------------------------------------------------------------
+  # grafana-ntfy - Grafana Alert Webhook Translator
+  # --------------------------------------------------------------------------
+  grafana-ntfy:
+    image: academo/grafana-ntfy:0.9.1@sha256:5cf97389c846509223ca5c0c054b735d492ab8c85d8b733f4011c301c5228a9f
+    container_name: grafana-ntfy
+    restart: unless-stopped
+
+    # CL-0007: Lock container root filesystem
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    # Ephemeral RAM temp directory for read-only root compliance
+    tmpfs:
+      - /tmp
+
+    # Attach 'proxy' so Grafana can reach http://grafana-ntfy:8080 directly,
+    # and 'ntfy-internal' to forward formatted alerts to http://ntfy
+    networks:
+      - proxy
+      - ntfy-internal
+
+    # CL-0020: Mount SOPS-decrypted secret file read-only at /run/secrets/ntfy_token
+    # instead of passing credentials via environment variables
+    secrets:
+      - ntfy_token
+
+    # Startup wrapper reading the token from the RAM-mounted secret file at boot:
+    # 1. `/bin/sh -c` launches a lightweight shell wrapper.
+    # 2. `grep ... | cut ...` extracts the token value without exposing it in Compose env.
+    # 3. `exec` replaces the shell with the Go binary so it retains PID 1 for clean SIGTERM handling.
+    entrypoint: >
+      /bin/sh -c '
+      exec /usr/local/bin/grafana-ntfy
+      -ntfy-url="http://ntfy/grafana-alerts"
+      -username=""
+      -password="$$(grep "^NTFY_TOKEN=" /run/secrets/ntfy_token | cut -d"=" -f2-)"
+      '
+
+    # Ensure the ntfy server container starts before the webhook bridge
+    depends_on:
+      - ntfy
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Lightweight Go middleware footprint
+          cpus: '0.25'
+          memory: 128M
+
+    # Metadata parsed by sync-docs.yml to auto-generate README service tables
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications"
+      docs.name: "Grafana-ntfy Bridge"
+      docs.internal_ports: "8080/tcp"
+      docs.port.8080: "Layer 7 (HTTP) | Internal only (receives Grafana alert webhooks)"
+
+# ----------------------------------------------------------------------------
+# Secrets & Network Definitions
+# ----------------------------------------------------------------------------
+secrets:
+  ntfy_token:
+    file: ./docker-compose.enc.env   # Encrypted in Git via SOPS + age; decrypted by Doco-CD
+
+networks:
+  proxy:
+    external: true                   # Existing network shared by NPM and Grafana
+  ntfy-internal:
+    driver: bridge                   # Isolated private bridge between ntfy and grafana-ntfy
