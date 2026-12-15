@@ -113,7 +113,7 @@ services:
       /bin/sh -c '
       exec /usr/local/bin/grafana-ntfy
       -ntfy-url="http://ntfy/grafana-alerts"
-      -username=""
+      -username="tk"
       -password="$$(grep "^NTFY_TOKEN=" /run/secrets/ntfy_token | cut -d"=" -f2-)"
       '
 
