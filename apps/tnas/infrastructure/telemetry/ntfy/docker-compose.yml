@@ -103,7 +103,7 @@ services:
     # CL-0020: Mount SOPS-decrypted secret file read-only at /run/secrets/ntfy_token
     # instead of passing credentials via environment variables
     secrets:
-      - ntfy_token
+      - ntfy_password
 
     # Startup wrapper reading the token from the RAM-mounted secret file at boot:
     # 1. `/bin/sh -c` launches a lightweight shell wrapper.
@@ -113,7 +113,8 @@ services:
       /bin/sh -c '
       exec /usr/local/bin/grafana-ntfy
       -ntfy-url="http://ntfy/grafana-alerts"
-      -password="$$(grep "^NTFY_TOKEN=" /run/secrets/ntfy_token | cut -d"=" -f2-)"
+      -username="grafana-bot"
+      -password="$$(grep "^NTFY_PASSWORD=" /run/secrets/ntfy_password | cut -d"=" -f2-)"
       '
 
     # Ensure the ntfy server container starts before the webhook bridge
