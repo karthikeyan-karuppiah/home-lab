@@ -140,7 +140,7 @@ services:
 # Secrets & Network Definitions
 # ----------------------------------------------------------------------------
 secrets:
-  ntfy_token:
+  ntfy_password:
     file: ./docker-compose.enc.env   # Encrypted in Git via SOPS + age; decrypted by Doco-CD
 
 networks:
