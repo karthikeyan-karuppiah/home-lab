@@ -74,8 +74,8 @@ access_control:
   default_policy: 'deny'
 
   rules:
-    # The Authelia login page itself must be reachable without authentication
-    - domain: 'https://auth.karthikeyan-home-lab.com'
+    # The Authelia login page itself must be reachable without authentication (hostname only, no https://)
+    - domain: 'auth.karthikeyan-home-lab.com'
       policy: 'bypass'
 
     # Everything else under *.karthikeyan-home-lab.com requires full two-factor authentication
@@ -97,7 +97,7 @@ session:
   inactivity: '2h'       # Logout after 2 hours of no activity
 
   cookies:
-    # Root domain for the cookie (do not include port)
+    # Root domain for the cookie (do not include port or https://)
     - domain: 'karthikeyan-home-lab.com'
       # Where the login page lives
       authelia_url: 'https://karthikeyan-home-lab.com'
