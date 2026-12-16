@@ -68,7 +68,7 @@ services:
   # Grafana - Unified Metrics & Log Visualization UI
   # --------------------------------------------------------------------------
   grafana:
-    image: grafana/grafana-oss@sha256:163be84f32fdf9d204c6b8b2f2cccb04628baa365cf973eb1c32d1faaa8fbfc3
+    image: grafana/grafana-oss@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
     container_name: grafana
     restart: unless-stopped
 
