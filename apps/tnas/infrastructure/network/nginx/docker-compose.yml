@@ -69,7 +69,7 @@ services:
     labels:
       docs.group: "Edge Ingress, Routing & Identity"
       docs.summary: "Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator"
-      docs.url: "https://npm.home.lab:8443"
+      docs.url: "https://npm.karthikeyan-home-lab:8443"
       docs.name: "Nginx Proxy Manager"
       docs.internal_ports: "81/tcp"
       docs.port.80: "Layer 7 (HTTP) | Local Hostname Routing Engine"

@@ -58,7 +58,7 @@ services:
     labels:
       docs.group: "Observability & Telemetry Plane"
       docs.summary: "Time-series metrics engine evaluating infrastructure health and SLO burn rates"
-      docs.url: "https://prometheus.home.lab:8443"
+      docs.url: "https://prometheus.karthikeyan-home-lab:8443"
       docs.name: "Prometheus Metrics"
       docs.internal_ports: "9090/tcp"
       docs.port.9090: "Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine"
@@ -128,7 +128,7 @@ services:
     labels:
       docs.group: "Observability & Telemetry Plane"
       docs.summary: "Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces"
-      docs.url: "https://grafana.home.lab:8443"
+      docs.url: "https://grafana.karthikeyan-home-lab:8443"
       docs.name: "Grafana UI"
       docs.internal_ports: "3000/tcp"
       docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"

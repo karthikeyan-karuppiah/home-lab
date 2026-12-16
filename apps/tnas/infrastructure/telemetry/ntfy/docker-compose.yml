@@ -46,7 +46,7 @@ services:
 
     environment:
       - TZ=Europe/Stockholm
-      - NTFY_BASE_URL=https://home.lab # External URL used by mobile app & attachment links
+      - NTFY_BASE_URL=https://karthikeyan-home-lab.com # External URL used by mobile app & attachment links
       - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db # SQLite path for message cache
       - NTFY_AUTH_FILE=/var/lib/ntfy/user.db     # SQLite path for user/token authentication
       - NTFY_AUTH_DEFAULT_ACCESS=deny-all        # Blocks all unauthenticated reads and writes
@@ -66,7 +66,7 @@ services:
     labels:
       docs.group: "Observability & Telemetry Plane"
       docs.summary: "Self-hosted authenticated push notification server reachable over WireGuard"
-      docs.url: "https://home.lab"
+      docs.url: "https://ntfy.karthikeyan-home-lab.com"
       docs.name: "ntfy Push Server"
       docs.internal_ports: "80/tcp"
       docs.port.80: "Layer 7 (HTTP) | Internal Push Server (routed via NPM)"
