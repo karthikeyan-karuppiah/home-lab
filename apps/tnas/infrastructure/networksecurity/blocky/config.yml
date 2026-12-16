@@ -88,19 +88,13 @@ ports:
 # ==============================================================================
 # 6. LOCAL SPLIT-HORIZON DNS OVERRIDES
 # ==============================================================================
-# Resolves internal *.home.lab domains directly to your reverse proxy IP
-# (Nginx Proxy Manager) so traffic stays local over LAN/WireGuard without
-# hair-pinning through the public internet.
+# Resolves internal *.karthikeyan-home-lab.com domains directly to reverse
+# proxy IP (Nginx Proxy Manager) so traffic stays local over LAN/WireGuard
+# without hair-pinning through the public internet.
 customDNS:
   mapping:
-    auth.home.lab: 192.168.1.110
-    music.home: 192.168.1.110
-    music.home.lab: 192.168.1.110
-    wg.home.lab: 192.168.1.110
-    npm.home.lab: 192.168.1.110
-    grafana.home.lab: 192.168.1.110
-    prometheus.home.lab: 192.168.1.110
-    ntfy.home.lab: 192.168.1.110
+    karthikeyan-home-lab.com: 192.168.1.110
+
 # ==============================================================================
 # 7. PROMETHEUS TELEMETRY
 # ==============================================================================

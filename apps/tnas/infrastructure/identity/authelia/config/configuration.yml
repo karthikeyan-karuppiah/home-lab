@@ -31,7 +31,7 @@ log:
 # --------------------------------------------------------------------------
 totp:
   # This name appears in your Authenticator app (Google Authenticator, Aegis, etc.)
-  issuer: 'home.lab'
+  issuer: 'karthikeyan-home-lab.com'
   period: 30          # Standard 30-second codes
   skew: 1             # Allows 1 period of clock drift
 
@@ -75,11 +75,11 @@ access_control:
 
   rules:
     # The Authelia login page itself must be reachable without authentication
-    - domain: 'auth.home.lab'
+    - domain: 'https://auth.karthikeyan-home-lab.com'
       policy: 'bypass'
 
-    # Everything else under *.home.lab requires full two-factor authentication
-    - domain: '*.home.lab'
+    # Everything else under *.karthikeyan-home-lab.com requires full two-factor authentication
+    - domain: '*.karthikeyan-home-lab.com'
       # Options: bypass | one_factor | two_factor
       policy: 'two_factor'
 
@@ -97,12 +97,12 @@ session:
   inactivity: '2h'       # Logout after 2 hours of no activity
 
   cookies:
-    # Root domain for the cookie
-    - domain: 'home.lab'
+    # Root domain for the cookie (do not include port)
+    - domain: 'karthikeyan-home-lab.com'
       # Where the login page lives
-      authelia_url: 'https://auth.home.lab'
-      # Where to go after logging in directly at auth.home.lab
-      default_redirection_url: 'https://music.home.lab'
+      authelia_url: 'https://karthikeyan-home-lab.com'
+      # Where to go after logging in directly at https://karthikeyan-home-lab.com
+      default_redirection_url: 'https://karthikeyan-home-lab.com'
 
   # Connect to the Redis container for persistent session storage
   redis:
