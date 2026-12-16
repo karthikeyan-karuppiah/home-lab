@@ -65,13 +65,15 @@ flowchart TB
             Navi["Navidrome<br/>:4533"]:::core
         end
 
-        %% 4. Observability + controlled Docker access
-        subgraph OBS ["📊 Observability Plane"]
+        %% 4. Observability + Alerting Plane
+        subgraph OBS ["📊 Observability & Alerting Plane"]
             direction LR
             Alloy["Grafana Alloy"]:::obs
             Loki["Loki (12h)"]:::obs
             Prom["Prometheus"]:::obs
             Graf["Grafana"]:::obs
+            Bridge["grafana-ntfy"]:::obs
+            Ntfy["ntfy"]:::obs
         end
 
         %% 5. Control Plane (Socket Proxy lives closer to its consumers)
@@ -88,7 +90,7 @@ flowchart TB
 
     Offsite[("☁️ Off-site Storage")]:::storage
 
-    %% Main traffic
+    %% Main traffic & WSS Push return path
     Client --> Internet --> WG
     WG <--> DNS
     WG --> NPM
@@ -96,18 +98,22 @@ flowchart TB
     Auth <--> Redis
     NPM --> Navi
     NPM --> Graf
+    NPM --> Ntfy
+    NPM <-->|"WSS Push"| Ntfy
 
-    %% Observability
+    %% Observability & Alerting
     Alloy -->|":ro File Tail"| DockerLogs
     Alloy -->|"Metadata (:2375)"| SockProxy
     Alloy --> Loki --> Graf
     Prom -->|"Scrape :4000/metrics"| DNS
     Prom --> Graf
+    Graf -->|"Webhook (:8080)"| Bridge
+    Bridge -->|"Push (ntfy-internal)"| Ntfy
     SockProxy --> Sock
 
     %% Control
     Doco --> Sock
-    Vol --- WG & NPM & Auth & Navi
+    Vol --- WG & NPM & Auth & Navi & Ntfy
     Vol --> Restic --> Offsite
 ```
 ---
