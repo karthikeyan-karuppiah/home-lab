@@ -24,11 +24,12 @@ The lab architecture is structured as a zero-trust network bubble isolated from 
                 ├──► [ Local DNS Proxy: Blocky ] ──► Ad-blocking / DNS-over-HTTPS
                 └──► [ Reverse Proxy: NPM ]      ──► Evaluates L7 Host Header (*.home.lab) & Injects $trace_id
                                 │
-                                ▼
-                       [ Authelia ]              ──► Authentication + 2FA Gatekeeper
+                                ├──► [ Authelia ]    ──► Authentication + 2FA Gatekeeper
+                                │        │
+                                │        ▼ (only if authenticated + Remote-User header)
+                                │    [ Target Backends ] (e.g., Navidrome, Grafana, Prometheus)
                                 │
-                                ▼ (only if authenticated + Remote-User header)
-                       [ Target Backends ] (e.g., Navidrome Media Engine)
+                                └──► [ ntfy Server ] ──► Native Token/Basic ACLs & Persistent WSS Push Stream
 ```
 
 ### Key Isolation Mechanics
@@ -36,6 +37,7 @@ The lab architecture is structured as a zero-trust network bubble isolated from 
 2. **Name Resolution Interception**: Once attached to the tunnel subnet (or configured via local DNS), client traffic routes name evaluation through **Blocky**. This intercepts tracking domains and resolves `*.home.lab` locally while proxying external lookups upstream via strict DNS-over-HTTPS (DoH).
 3. **Layer 7 Routing & Single Sign-On Consolidation**: Downstream application containers map local boundaries exclusively to internal Docker networks with zero direct host ports exposed. Access to individual services is managed by **Nginx Proxy Manager**, which evaluates host headers (e.g., `music.home.lab:8443`), attaches an `X-Request-ID` (`$trace_id`) correlation header, enforces 2FA through **Authelia**, and passes authenticated `Remote-User` identity headers to backends.
 4. **Control Plane & Docker Socket Isolation (`wollomatic/socket-proxy`)**: Infrastructure consumers requiring container awareness (such as **Grafana Alloy** and the planned **Traefik v3** ingress) are prohibited from mounting `/var/run/docker.sock` directly—even with `:ro` permissions, which fail to restrict POSIX `send()` calls over Unix domain sockets. Instead, read-only metadata discovery routes over an isolated `socket-proxy` bridge network (`internal: true`) to `wollomatic/socket-proxy:2375`, which enforces client DNS/IP allowlisting (`-allowfrom=alloy`) and strict `GET`-only regular expression filtering (blocking `/archive`, `/exec`, `/logs`, and all write verbs).
+5. **Outbound Alerting & Mobile Push Isolation (`ntfy` + `grafana-ntfy`)**: Automated infrastructure alerts avoid external SMTP relays and public push brokers. When a Prometheus or Loki alert rule fires, Grafana dispatches an internal HTTP webhook over the `proxy` bridge to **`grafana-ntfy`**, which parses the Alertmanager JSON payload and forwards a formatted message over an isolated `ntfy-internal` bridge to **`ntfy`** using a restricted, `write-only` service account (`grafana-bot`). Mobile clients subscribe over persistent WebSocket streams (`WSS`) via WireGuard and Nginx Proxy Manager (`ntfy.home.lab:8443`, bypassing Authelia ForwardAuth in favor of `ntfy`'s native `deny-all` user ACLs).
 
 ---
 
@@ -43,7 +45,7 @@ The lab architecture is structured as a zero-trust network bubble isolated from 
 
 To enforce container statelessness and guarantee zero configuration drift, storage volumes follow strict boundary constraints:
 
-* **Persistent Volatile State (`/Volume1/DockerAppsData`)**: Read-Write (`rw`) mounts allocated strictly for local runtime SQLite databases, Redis session snapshots, cryptographic peer keys, and Prometheus/Grafana state.
+* **Persistent Volatile State (`/Volume1/DockerAppsData`)**: Read-Write (`rw`) mounts allocated strictly for local runtime SQLite databases (`ntfy` auth & message cache, Authelia), Redis session snapshots, cryptographic peer keys, and Prometheus/Grafana state.
 * **Ephemeral Telemetry Buffer (`/loki` `tmpfs`)**: A `256M` in-memory `tmpfs` mount allocated to Grafana Loki with a 12-hour compactor retention window so live container logs never cause disk I/O wear or bloat on `/Volume1`.
 * **Immutable Media State (`/Volume1/homes/carthy_k/songs`)**: Mounted strictly with **Read-Only (`:ro`) permissions** to the media subsystem. This ensures that application software exploits cannot corrupt, rewrite, or wipe raw media libraries on the physical filesystem arrays.
 * **Read-Only Container Log Tail (`/Volume1/@apps/DockerEngine/DockerData/containers`)**: Mounted strictly **Read-Only (`:ro`)** from TerraMaster TOS's custom Docker data root into **Grafana Alloy**. Paired with `wollomatic/socket-proxy` for metadata discovery, Alloy tails container JSON `stdout`/`stderr` files directly from disk via `loki.source.file`, avoiding long-lived HTTP log streaming over the Docker Engine API.
@@ -51,6 +53,8 @@ To enforce container statelessness and guarantee zero configuration drift, stora
 ---
 
 ## 🗺️ Low-Level Packet Journey Mapping
+
+### 1. Inbound Client Request & SSO Session Journey (`iPhone` → `Authelia` → `Navidrome`)
 
 ```mermaid
 sequenceDiagram
@@ -115,7 +119,7 @@ sequenceDiagram
   │                                           ↳ Resolves music.home.lab to 192.168.1.110
   ▼ (HTTPS Payload Delivery on :8443)
 [ Stage 4: Layer 7 Host Header Routing ] ──► Captured by Nginx Proxy Manager
-  │                                           ↳ Assigns/preserves X-Request-ID (\$trace_id)
+  │                                           ↳ Assigns/preserves X-Request-ID ($trace_id)
   ▼ (Forward Authentication Request)
 [ Stage 5: Identity Verification ]       ──► Authelia validates session via authelia-internal Redis
   │                                           ↳ Returns 200 OK or redirects to auth.home.lab:8443
@@ -123,7 +127,70 @@ sequenceDiagram
 [ Stage 6: Target Workload Execution ]   ──► Processed by Navidrome Engine (SSO via Remote-User)
                                               ↳ Pulls media assets via Read-Only (:ro) volumes
 ```
+---
 
+### 2. Outbound Alert Evaluation & Mobile Push Journey (`Grafana` → `ntfy` → `iPhone`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Prom as 📈 Prometheus / Loki<br/>(Telemetry Plane)
+    participant Graf as 📊 Grafana<br/>(Alertmanager :3000)
+    participant Bridge as 🔄 grafana-ntfy<br/>(proxy + ntfy-internal)
+    participant NTFY as 🔔 ntfy Server<br/>(ntfy-internal :80)
+    participant NPM as 🔀 Nginx Proxy Manager<br/>(Host :8443 / proxy net)
+    participant WG as 🔒 wg-easy<br/>(Host :51820/udp)
+    actor iPhone as 📱 iPhone Client<br/>(ntfy App over 5G)
+
+    rect rgb(30, 41, 59)
+        Note over iPhone,NTFY: Stage 1: Persistent WebSocket Subscription (Zero-Trust VPN)
+        iPhone->>WG: Establish WireGuard tunnel & resolve ntfy.home.lab via Blocky (:53)
+        iPhone->>NPM: WSS Subscribe https://home.lab
+        NPM->>NTFY: Proxy WebSocket stream over "proxy" bridge (Authelia bypassed)
+        NTFY-->>iPhone: 101 Switching Protocols (Live push listener active)
+    end
+
+    rect rgb(30, 27, 75)
+        Note over Prom,Bridge: Stage 2: Alert Rule Evaluation & Webhook Dispatch
+        Prom->>Graf: Metric/log query breaches configured alert threshold
+        Graf->>Bridge: HTTP POST http://grafana-ntfy:8080 (Alertmanager JSON payload)
+        Bridge->>Bridge: Strip raw JSON, extract summary & format firing/resolved emojis
+    end
+
+    rect rgb(59, 7, 100)
+        Note over Bridge,NTFY: Stage 3: Least-Privilege ACL Check & SQLite Caching
+        Bridge->>NTFY: HTTP POST http://ntfy/grafana-alerts (Basic Auth: grafana-bot)
+        NTFY->>NTFY: Validate write-only ACL & persist message to cache.db
+        NTFY-->>Bridge: 200 OK
+        Bridge-->>Graf: 200 OK
+    end
+
+    rect rgb(6, 78, 59)
+        Note over NTFY,iPhone: Stage 4: Real-Time Push Delivery over WireGuard
+        NTFY-->>NPM: Emit formatted push frame over open WebSocket
+        NPM-->>WG: Forward encrypted TLS payload
+        WG-->>iPhone: Deliver UDP :51820 packet → Native iOS push notification
+    end
+```
+
+```text
+[ Prometheus / Loki Telemetry ]
+  │ (Metric/Log Rule Threshold Breached)
+  ▼
+[ Stage 1: Alert Evaluation ]            ──► Grafana Alertmanager triggers Webhook Contact Point
+  │
+  ▼ (Internal HTTP POST :8080 over "proxy" bridge)
+[ Stage 2: Payload Translation ]         ──► grafana-ntfy parses JSON & formats alert text/emojis
+  │
+  ▼ (Internal HTTP POST :80 over "ntfy-internal" bridge)
+[ Stage 3: ACL Check & SQLite Queue ]    ──► ntfy authenticates grafana-bot (write-only) & caches alert
+  │
+  ▼ (Active WebSocket Frame via NPM :8443 → WireGuard :51820/udp)
+[ Stage 4: Mobile Push Delivery ]        ──► Delivered to subscribed iPhone client over VPN tunnel
+
+```
+
+---
 
 ### Stage 1: Client-Side Edge Partitioning (Split-Tunneling)
 When a remote client initiates a network session over a cellular or external Wi-Fi interface, the local operating system kernel evaluates the destination address against active routing tables prior to packet serialization:
@@ -174,3 +241,26 @@ To troubleshoot multi-hop requests across the ingress, identity, and application
   3. **Age Filtering (`<12h`)**: A `loki.process` drop stage discards any historical container log entries older than 12 hours before transmission, preventing `HTTP 400` out-of-order/old-sample rejections during container restarts.
   4. **Ephemeral RAM Storage**: **Grafana Loki** stores indexed log chunks inside a `256M` `tmpfs` RAM mount (`/loki`) with a 12-hour compactor retention policy (`retention_period: 12h`), keeping total memory overhead under ~500 MB while ensuring zero disk writes.
   5. **3-Hop Correlation**: Querying `{container=~"nginx-proxy-manager|authelia|navidrome"} |= "<X-Request-ID>"` in Grafana Explore reconstructs the exact timeline of any request across NPM, Authelia, and Navidrome.
+
+---
+
+## 🔔 Outbound Alerting & Mobile Push Delivery (`grafana-ntfy` → `ntfy`)
+
+To eliminate external SMTP relays, third-party cloud push dependencies, and `@gmail.com` DMARC spam filtering, infrastructure alerts are delivered entirely within the WireGuard perimeter via a decoupled webhook-and-WebSocket pipeline:
+
+### Stage 1: Alert Rule Evaluation & Webhook Dispatch (`prometheus` / `loki` → `grafana`)
+1. **Metric & Log Threshold Evaluation**: **Grafana** continuously evaluates alert rules against **Prometheus** time-series queries and **Loki** log streams over the internal `monitoring_default` network.
+2. **Alertmanager Webhook Trigger**: When a condition remains breached past its pending window, Grafana's internal Alertmanager dispatches an HTTP `POST` containing the full alert state JSON payload to `http://grafana-ntfy:8080` across the shared `proxy` bridge network.
+
+### Stage 2: Payload Translation & Least-Privilege Authentication (`grafana-ntfy`)
+1. **Alertmanager JSON Parsing**: **`academo/grafana-ntfy`** (running with a `read_only: true` root filesystem and `cap_drop: [ALL]`) strips nested Alertmanager metadata and extracts human-readable alert titles, status (`firing` / `resolved`), summary annotations, and status emojis.
+2. **Isolated Internal Forwarding**: The bridge forwards a formatted HTTP `POST` to `http://ntfy/grafana-alerts` over the dedicated **`ntfy-internal`** bridge network—keeping internal alert publishing traffic isolated from `proxy`.
+3. **RAM-Injected Service Credentials (`CL-0020`)**: At container boot, a lightweight shell wrapper extracts `NTFY_PASSWORD` from the SOPS-decrypted `/run/secrets/ntfy_password` RAM mount into process memory and `exec`s `/usr/local/bin/grafana-ntfy` as PID 1, authenticating via HTTP Basic Auth as the non-admin `grafana-bot` service account.
+
+### Stage 3: Zero-Trust ACL Enforcement & SQLite Offline Queue (`ntfy`)
+1. **Default-Deny & Topic ACL Validation**: **`binwiederhier/ntfy`** enforces `NTFY_AUTH_DEFAULT_ACCESS=deny-all` backed by `/Volume1/DockerAppsData/ntfy/data/user.db`. It verifies that `grafana-bot` holds `write-only` permission on the `grafana-alerts` topic while blocking any read or administrative actions.
+2. **Persistent Offline Caching**: Accepted messages are written to `/Volume1/DockerAppsData/ntfy/cache/cache.db` (included in Restic backups), ensuring alerts triggered while mobile devices are disconnected from WireGuard are retained and delivered upon reconnection.
+
+### Stage 4: Persistent WebSocket Stream & Encrypted Tunnel Delivery (`npm` → `wg-easy` → `iPhone`)
+1. **Authelia ForwardAuth Exception**: Mobile `ntfy` clients subscribe to `https://home.lab` over WireGuard via **Blocky DNS** (`192.168.1.110`) and **Nginx Proxy Manager** (with WebSockets enabled). Because native mobile push clients authenticate via HTTP Basic/Bearer headers and cannot complete interactive web SSO redirects, Authelia ForwardAuth is bypassed on `ntfy.home.lab` in favor of `ntfy`'s native user ACLs (`carthy_k`).
+2. **Real-Time Push Frame Delivery**: Upon caching an alert, `ntfy` immediately emits the notification frame over the open WebSocket stream (`101 Switching Protocols`) through NPM and `wg-easy` (`51820/udp`), triggering an instant native push notification on the subscribed mobile device.
