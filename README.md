@@ -165,7 +165,9 @@ All services below are declaratively managed via Docker Compose and continuously
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
+| **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
+| **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://home.lab](https://home.lab) | Self-hosted authenticated push notification server reachable over WireGuard |
 | **prometheus** | `prom/prometheus` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 </details>
@@ -189,11 +191,13 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 | **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `4000/tcp` | — | Layer 7 (HTTP) | Health Check / Telemetry Endpoint |
 | **Grafana UI** | `3000/tcp` | — | Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer |
+| **Grafana-ntfy Bridge** | `8080/tcp` | — | Layer 7 (HTTP) | Internal only (receives Grafana alert webhooks) |
 | **Grafana Loki** | `3100/tcp` | — | Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store) |
 | **Navidrome Engine** | `4533/tcp` | — | Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO) |
 | **Nginx Proxy Manager** | `80/tcp` | `8080` | Layer 7 (HTTP) | Local Hostname Routing Engine |
 | **Nginx Proxy Manager** | `443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers |
 | **Nginx Proxy Manager** | `81/tcp` | — | Layer 7 (HTTP) | Internal Proxy Rules Configuration |
+| **ntfy Push Server** | `80/tcp` | — | Layer 7 (HTTP) | Internal Push Server (routed via NPM) |
 | **Prometheus Metrics** | `9090/tcp` | — | Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine |
 | **Authelia Redis** | `6379/tcp` | — | Layer 7 (TCP) | Internal only (authelia-internal isolated network) |
 | **Docker Socket Proxy** | `2375/tcp` | — | Layer 7 (HTTP) | Internal only (Filtered Docker Engine API) |
@@ -219,9 +223,11 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **authelia** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **grafana-ntfy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **nginx-proxy-manager** | `default` | No | No | `ALL` | `no-new-privileges:true` |
+| **ntfy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **redis** | `999:999` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
@@ -254,6 +260,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **grafana** | `bind` | `./dashboards` | `/var/lib/grafana/dashboards` | `ro` (Read-Only) |
 | **grafana** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **grafana** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
+| **grafana-ntfy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **loki** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **loki** | `tmpfs` | `RAM` | `/loki:size=256M` | `rw` (Ephemeral) |
 | **navidrome** | `bind` | `/Volume1/DockerAppsData/navidrome/data` | `/data` | `rw` (Read-Write) |
@@ -263,6 +270,9 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `rw` (Read-Write) |
 | **nginx-proxy-manager** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/cache/nginx` | `rw` (Ephemeral) |
+| **ntfy** | `bind` | `/Volume1/DockerAppsData/ntfy/cache` | `/var/cache/ntfy` | `rw` (Read-Write) |
+| **ntfy** | `bind` | `/Volume1/DockerAppsData/ntfy/data` | `/var/lib/ntfy` | `rw` (Read-Write) |
+| **ntfy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **prometheus** | `bind` | `./prometheus.yml` | `/etc/prometheus/prometheus.yml` | `ro` (Read-Only) |
 | **prometheus** | `bind` | `/Volume1/DockerAppsData/prometheus/data` | `/prometheus` | `rw` (Read-Write) |
 | **prometheus** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
