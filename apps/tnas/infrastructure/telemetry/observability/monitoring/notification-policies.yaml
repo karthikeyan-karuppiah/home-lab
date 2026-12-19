@@ -1,0 +1,31 @@
+# ==============================================================================
+# Grafana Unified Alerting Contact Points & Notification Policies
+# Location: apps/tnas/observability/monitoring/notification-policies.yaml
+# Mounted to: /etc/grafana/provisioning/alerting/notification-policies.yaml
+# ==============================================================================
+# Routes all firing Grafana alerts to the local grafana-ntfy webhook bridge,
+# which formats and publishes them to the 'grafana-alerts' topic on ntfy.
+# ==============================================================================
+
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: grafana-ntfy
+    receivers:
+      - uid: grafana-ntfy-webhook
+        type: webhook
+        settings:
+          url: http://grafana-ntfy:8080
+          httpMethod: POST
+        disableResolveMessage: false
+
+policies:
+  - orgId: 1
+    receiver: grafana-ntfy
+    group_by:
+      - grafana_folder
+      - alertname
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 4h

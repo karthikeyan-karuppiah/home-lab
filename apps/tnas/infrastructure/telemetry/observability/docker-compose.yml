@@ -140,6 +140,8 @@ services:
         target: /etc/grafana/provisioning/alerting/security-alerts.yaml
       - source: grafana_datasources_provider
         target: /etc/grafana/provisioning/datasources/datasources.yaml
+      - source: grafana_notification_policies
+        target: /etc/grafana/provisioning/alerting/notification-policies.yaml
 
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
@@ -289,6 +291,8 @@ configs:
     file: ./monitoring/security-alerts.yaml
   grafana_datasources_provider:
     file: ./monitoring/grafana-datasources.yaml
+  grafana_notification_policies:
+    file: ./monitoring/notification-policies.yaml
 secrets:
   grafana_admin_password:
     file: ./docker-compose.enc.env
