@@ -1,14 +1,14 @@
-# Runtime Docker Security Monitoring & Alerting Guide (ADR-010)
+# Runtime Docker Security Monitoring & Config Reference (ADR-010)
 
-**Infrastructure Stack:** TerraMaster NAS (`192.168.1.110`) • Docker Engine • `wollomatic/socket-proxy` • `docker-event-watcher` • Grafana Alloy • Loki • Grafana Alerting • `grafana-ntfy` • `ntfy`
+**Infrastructure Stack:** TerraMaster F4-424 Pro NAS (`192.168.1.110`) • Docker Engine • `wollomatic/socket-proxy` • `docker-event-watcher` • Grafana Alloy • Loki • Grafana Alerting • `grafana-ntfy` • `ntfy`
 
 ---
 
 ## 1. The Big Picture (How It Works)
 
-We can think of **`docker-event-watcher`** as a **security camera pointed at our Docker Engine**.
+Think of **`docker-event-watcher`** as a **security camera pointed at our Docker Engine**.
 
-Previously, **Grafana Alloy** only collected what our applications printed to their console output (`stdout` logs—such as *"Navidrome started"* or *"Traefik served a request"*). If an unauthorized actor gained access to our NAS and ran `docker exec -it navidrome /bin/sh` or started a rogue container, the applications themselves would not log that activity—leaving us blind to control-plane changes.
+Previously, **Grafana Alloy** only collected what our applications printed to their console output (`stdout` logs—such as *"Navidrome started"* or *"Reverse proxy served a request"*). If an unauthorized actor gained access to our NAS and ran `docker exec -it navidrome /bin/sh` or started a rogue container, the applications themselves would not log that activity—leaving us blind to control-plane changes.
 
 With **ADR-010**, four lightweight components work together like a relay race to catch suspicious Docker actions in under 60 seconds:
 
@@ -56,14 +56,50 @@ sequenceDiagram
 
 ---
 
-## 3. Repository File Responsibilities
+## 3. Deep Dive: Configuration Files & How Every Setting Works
 
-| File Path | Role in the Pipeline |
-| :--- | :--- |
-| `apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml` | Adds `docker-event-watcher` to `-allowfrom` so Socket Proxy trusts its connection. |
-| `apps/tnas/observability/monitoring/docker-compose.yml` | Runs the hardened `docker-event-watcher` container (`65534:65534`, `read_only: true`, `cap_drop: ALL`) and mounts the alert rules into Grafana. |
-| `apps/tnas/observability/monitoring/security-alerts.yaml` | Defines the two LogQL rules (`docker-exec-detected` and `docker-container-spawned`) that scan Loki every 60 seconds. |
-| `docs/adr/ADR-010-runtime-audit-logging.md` | Documents *why* we chose this lightweight Docker event watcher on TerraMaster TOS instead of kernel eBPF tools (which are deferred until our Talos Linux migration). |
+### A. Socket Proxy (`apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml`)
+Instead of mounting `/var/run/docker.sock` into monitoring or proxy containers (which grants full root control over the NAS), only `socket-proxy` mounts the socket read-only and exposes a filtered HTTP API over an isolated bridge network (`socket-proxy`).
+
+| Setting | What It Does | Why It Matters |
+| :--- | :--- | :--- |
+| `-allowfrom=alloy,docker-event-watcher` | Resolves container hostnames via Docker internal DNS and drops connections from any other container IP. | Even if another container joins the `socket-proxy` network, its requests are rejected. *(Add `,traefik` here when migrating to Traefik v3.)* |
+| `-allowHEAD=/_ping` | Permits the Docker CLI/Go SDK to negotiate the API version on initial handshake. | Required before `docker events` opens its HTTP stream. |
+| `-allowGET=(/_ping\|/v1\.[0-9]+/(containers/...\|networks\|events\|version\|_ping))` | Whitelists read-only container discovery, network metadata, and event streaming. | Implicitly blocks `/logs`, `/archive`, `/exec`, `/secrets`, and all `POST`/`PUT`/`DELETE` mutations. |
+| `internal: true` (under `networks.socket-proxy`) | Blocks all external/internet routing on the `socket-proxy` bridge network. | Guarantees API traffic never leaves the NAS host. |
+
+---
+
+### B. Docker Event Watcher (`apps/tnas/observability/monitoring/docker-compose.yml`)
+A minimal, hardened `docker:27-cli` container whose sole job is streaming JSON events from `socket-proxy` to `stdout`.
+
+| Setting | What It Does | Why It Matters |
+| :--- | :--- | :--- |
+| `user: "65534:65534"` | Runs as the unprivileged `nobody` user with zero host volume mounts. | Eliminates container privilege escalation risk. |
+| `read_only: true` + `cap_drop: [ALL]` | Locks the root filesystem and strips all Linux kernel capabilities. | Complies with CIS Docker Benchmark rules (`CL-0006`, `CL-0007`). |
+| `DOCKER_HOST=tcp://socket-proxy:2375` | Points the Docker CLI at `socket-proxy` instead of looking for a local Unix socket. | Routes all API calls through our regex-filtered gateway. |
+| `DOCKER_CONFIG=/tmp/.docker` | Redirects the Docker CLI's config directory to our ephemeral `tmpfs` mount. | Prevents the CLI from failing or warning when trying to create `/.docker` on a `read_only: true` root filesystem. |
+| `command: ["events", "--filter", "type=container", "--filter", "type=volume", "--filter", "type=network", "--format", "{{json .}}"]` | Subscribes to container, volume, and network lifecycle events and prints each event as one compact JSON line. | Single-line JSON is parsed natively by Alloy and Loki (`\| json`). |
+| `healthcheck: ["CMD-SHELL", "kill -0 1"]` | Verifies that PID 1 (`docker events`) is alive without making extra API calls. | Avoids spawning periodic `docker version` checks that could fail if unversioned `/version` calls are blocked by `socket-proxy`. |
+| `networks: [socket-proxy]` | Attaches the container to the external `socket-proxy` network. | Must match the exact `name: socket-proxy` defined in the Socket Proxy Compose stack. |
+
+---
+
+### C. Grafana Stack, Configs & Declarative Datasources (`apps/tnas/observability/monitoring/`)
+Doco-CD reconciles this stack directly from Git. Every file mounted via Docker Compose `configs:` is resolved relative to the `docker-compose.yml` directory (`./`).
+
+| File / Config Key | Container Target | Purpose & Key Details |
+| :--- | :--- | :--- |
+| `loki-config.yaml` (`loki_config`) | `/etc/loki/loki-config.yaml` | Configures Loki with a **12-hour rolling retention window** backed by a `256M` RAM `tmpfs` (`/loki`), preventing continuous log writes from wearing out NAS drives. |
+| `config.alloy` (`alloy_config`) | `/etc/alloy/config.alloy` | Discovers containers via `socket-proxy:2375` and tails their JSON logs read-only from `/var/lib/docker/containers` into Loki. |
+| `grafana-datasources.yaml` (`grafana_datasources_provider`) | `/etc/grafana/provisioning/datasources/datasources.yaml` | Declaratively provisions **Loki** (`uid: loki`) and **Prometheus** (`uid: prometheus`). Locking UIDs in Git eliminates manual UI setup and ensures alert rules never break on bare-metal rebuilds. |
+| `grafana-dashboards.yaml` (`grafana_dashboards_provider`) | `/etc/grafana/provisioning/dashboards/tnas.yaml` | Automatically loads JSON dashboards from `./dashboards` into Grafana on startup. |
+| `security-alerts.yaml` (`grafana_security_alerts`) | `/etc/grafana/provisioning/alerting/security-alerts.yaml` | Defines the LogQL alert rules evaluated every 60 seconds against `datasourceUid: loki`. |
+
+#### How Grafana Injects Its Admin Password Securely
+Instead of passing `GF_SECURITY_ADMIN_PASSWORD` in plain environment variables (which exposes secrets in `docker inspect`), Grafana uses a custom entrypoint wrapper:
+1. Reads the decrypted SOPS secret from `/run/secrets/grafana_admin_password` into process memory.
+2. Uses `exec /run.sh` to replace the wrapper shell with Grafana's Go binary so Grafana remains **PID 1** and handles `SIGTERM` shutdown signals cleanly.
 
 ---
 
@@ -115,8 +151,17 @@ We monitor two specific behaviors in `security-alerts.yaml`:
 
 ---
 
-## 5. Operational Tip: Muting Alerts During Planned Maintenance
+## 5. Operational Runbook: Maintenance & Verification
 
-When we intentionally SSH into our NAS to debug a container using `docker exec`:
-1. Open **Grafana (`https://home.lab`) → Alerting (Bell icon) → Silences**.
+### Muting Alerts During Planned Maintenance
+When intentionally SSHing into the NAS to debug a container using `docker exec`:
+1. Open **Grafana (`https://karthikeyan-home-lab.com`) → Alerting (Bell icon) → Silences**.
 2. Click **Create silence**, set the duration to `30m`, add the matcher `alertname = Runtime Security: docker exec detected in container`, and save to suppress expected maintenance noise.
+
+### Quick End-to-End Smoke Test
+To verify the entire pipeline (`Docker Engine → Socket Proxy → Event Watcher → Alloy → Loki → Grafana → ntfy`) works after deployment:
+1. Run a harmless one-off command inside any running container:
+   ```bash
+   docker exec navidrome true
+   ```
+2. Within **60 seconds**, confirm a critical notification arrives on your phone via **ntfy** showing `Action: exec_start` for `navidrome`.
