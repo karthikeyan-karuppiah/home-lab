@@ -146,11 +146,11 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **authelia** | `authelia/authelia:4.39` | [https://auth.home.lab:8443](https://auth.home.lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
-| **nginx-proxy-manager** | `jc21/nginx-proxy-manager` | [https://npm.home.lab:8443](https://npm.home.lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
+| **authelia** | `authelia/authelia:4.39` | [https://auth.karthikeyan-home-lab:8443](https://auth.karthikeyan-home-lab:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
+| **nginx-proxy-manager** | `jc21/nginx-proxy-manager` | [https://npm.karthikeyan-home-lab:8443](https://npm.karthikeyan-home-lab:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
 | **socket-proxy** | `wollomatic/socket-proxy:1.10.0` | Internal only | Zero-dependency regex-filtered Docker API proxy isolating socket access |
-| **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.home.lab:8443](https://wg.home.lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
+| **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.karthikeyan-home-lab:8443](https://wg.karthikeyan-home-lab:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
 
@@ -163,18 +163,18 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **blocky** | `ghcr.io/0xerr0r/blocky:v0.36.0` | Internal only | Lightweight local DNS proxy (*.home.lab) and ad/telemetry sinkhole over DoH |
-| **navidrome** | `deluan/navidrome:0.64.2` | [https://music.home.lab:8443](https://music.home.lab:8443) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
+| **navidrome** | `deluan/navidrome:0.64.2` | [https://music.karthikeyan-home-lab:8443](https://music.karthikeyan-home-lab:8443) | Subsonic/Madsonic compliant private music streaming server with Authelia SSO |
 
 ### Observability & Telemetry Plane
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
-| **grafana** | `grafana/grafana-oss` | [https://grafana.home.lab:8443](https://grafana.home.lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
+| **grafana** | `grafana/grafana-oss` | [https://grafana.karthikeyan-home-lab:8443](https://grafana.karthikeyan-home-lab:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
-| **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://home.lab](https://home.lab) | Self-hosted authenticated push notification server reachable over WireGuard |
-| **prometheus** | `prom/prometheus` | [https://prometheus.home.lab:8443](https://prometheus.home.lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
+| **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://ntfy.karthikeyan-home-lab.com](https://ntfy.karthikeyan-home-lab.com) | Self-hosted authenticated push notification server reachable over WireGuard |
+| **prometheus** | `prom/prometheus` | [https://prometheus.karthikeyan-home-lab:8443](https://prometheus.karthikeyan-home-lab:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 </details>
 
