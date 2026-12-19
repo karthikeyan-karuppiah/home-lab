@@ -45,6 +45,7 @@ services:
 
     networks:
       - socket-proxy
+      - proxy
 
     deploy:
       resources:
@@ -72,4 +73,6 @@ services:
 # ----------------------------------------------------------------------------
 networks:
   socket-proxy:
+    external: true
+  proxy:
     external: true
