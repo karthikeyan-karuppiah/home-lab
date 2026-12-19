@@ -1,5 +1,82 @@
 # Changelog
 
+## [1.10.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.9.0...v1.10.0) (2026-12-19)
+
+
+### Features
+
+* **network:** migrate internal domain to karthikeyan-home-lab.com wi… ([7f12ee4](https://github.com/karthikeyan-karuppiah/home-lab/commit/7f12ee458dfc77f49da0002d1ee1475536e1128b))
+* **network:** migrate internal domain to karthikeyan-home-lab.com with wildcard TLS ([ffd9414](https://github.com/karthikeyan-karuppiah/home-lab/commit/ffd941495c7df116df830d9a092e6d24c53a1fd3))
+* **observability:** add structured incident notification template an… ([17d9ae2](https://github.com/karthikeyan-karuppiah/home-lab/commit/17d9ae23bd3a3e1354592282a01bd0bcce6f526f))
+* **observability:** add structured incident notification template and policy docs ([15e6491](https://github.com/karthikeyan-karuppiah/home-lab/commit/15e6491b1f778533f7d0cb34c7d8acbe1a00fa83))
+* **observability:** provision declarative grafana-ntfy contact point and default routing policy ([beda9a4](https://github.com/karthikeyan-karuppiah/home-lab/commit/beda9a4f80cd5f6b24a7ca9a4cdc549af91732f0))
+* **security:** add runtime Docker daemon audit event watcher and Gra… ([27870a9](https://github.com/karthikeyan-karuppiah/home-lab/commit/27870a908f6e44bccfc8cde6d118188b6567faee))
+* **security:** add runtime Docker daemon audit event watcher and Grafana alerting (ADR-010) ([4f579ae](https://github.com/karthikeyan-karuppiah/home-lab/commit/4f579ae45db5df14b1bd87802232236e9ffc4e5e)), closes [#52](https://github.com/karthikeyan-karuppiah/home-lab/issues/52)
+* **telemetry:** add self-hosted ntfy and grafana-ntfy alerting stack ([40256a6](https://github.com/karthikeyan-karuppiah/home-lab/commit/40256a60a600063b6d5a60b99d9c0e73b64a2b90))
+* **telemetry:** add self-hosted ntfy and grafana-ntfy alerting stack ([287527c](https://github.com/karthikeyan-karuppiah/home-lab/commit/287527c317d71b613af877f8ec0f9d73972ca20a)), closes [#53](https://github.com/karthikeyan-karuppiah/home-lab/issues/53)
+
+
+### Bug Fixes
+
+* **auth:** correct authelia_url, default_redirection_url, and domain … ([758e418](https://github.com/karthikeyan-karuppiah/home-lab/commit/758e418fd95771964179ffa3be4a4fc288ff6706))
+* **auth:** correct authelia_url, default_redirection_url, and domain matcher ([32a4877](https://github.com/karthikeyan-karuppiah/home-lab/commit/32a48773141ded5bbb2c9720589e8d07957f5508))
+* **auth:** set distinct auth and music subdomains in authelia config ([08d2cb9](https://github.com/karthikeyan-karuppiah/home-lab/commit/08d2cb9157fa4556e2679e224644d396d20c8e35))
+* **auth:** set distinct auth and music subdomains in authelia config ([12d8efe](https://github.com/karthikeyan-karuppiah/home-lab/commit/12d8efe1c06e51d526e4c89c9c3613cde3153290))
+* **observability:** attach docker-event-watcher to proxy network for … ([40ad2a6](https://github.com/karthikeyan-karuppiah/home-lab/commit/40ad2a6f463ade18db422269644e1345922a272d))
+* **observability:** attach docker-event-watcher to proxy network for Alloy discovery ([5615dbd](https://github.com/karthikeyan-karuppiah/home-lab/commit/5615dbdf1fa3027d37458986da497de18d09dc9a))
+* **observability:** define missing grafana_security_alerts config in … ([fa91453](https://github.com/karthikeyan-karuppiah/home-lab/commit/fa914531e85da2f758ea13a466b2104c484bfeee))
+* **observability:** define missing grafana_security_alerts config in compose ([538a3a9](https://github.com/karthikeyan-karuppiah/home-lab/commit/538a3a9ce564d26264259fea0951076c754f28c7))
+* **observability:** remove healthcheck from docker-event-watcher to p… ([04014c9](https://github.com/karthikeyan-karuppiah/home-lab/commit/04014c902c0dea9caa353aff8a02e809330f58ba))
+* **observability:** remove healthcheck from docker-event-watcher to prevent exec alert noise ([eb408e6](https://github.com/karthikeyan-karuppiah/home-lab/commit/eb408e617457d4c37427b60ba1b9e76d71fcee18))
+* **observability:** replace placeholder Loki datasource UID in security alerts ([a598c9a](https://github.com/karthikeyan-karuppiah/home-lab/commit/a598c9a8ccea1f16e7a0252e2b50f5c92123f930))
+* **observability:** use instant Loki queries and noDataState OK in se… ([96f716e](https://github.com/karthikeyan-karuppiah/home-lab/commit/96f716e4b5d57f69c98261d6020cd8a9af4019a7))
+* **observability:** use instant Loki queries and noDataState OK in security alerts ([8c5b044](https://github.com/karthikeyan-karuppiah/home-lab/commit/8c5b044e0dcdf741ec3cf7eac2ca5137d6f38a0f))
+* **security:** aggregate runtime alert series with sum by to prevent … ([ff3c0f0](https://github.com/karthikeyan-karuppiah/home-lab/commit/ff3c0f09a6736cb11721ceff333306a169001638))
+* **security:** aggregate runtime alert series with sum by to prevent duplicate labels ([027a7a4](https://github.com/karthikeyan-karuppiah/home-lab/commit/027a7a4f0be6352dbbc5d03e9170309f3071718e))
+* **security:** exclude healthcheck exec probes and update Loki UID in runtime alerts ([fedf708](https://github.com/karthikeyan-karuppiah/home-lab/commit/fedf708fb1583f4bf9380825fb4a026e3594f2da))
+* **security:** exclude healthcheck exec probes and update Loki UID in… ([8a217d2](https://github.com/karthikeyan-karuppiah/home-lab/commit/8a217d2e6c1f7e48e2ec87a2f8c0a2eb86e882cc))
+* **security:** exclude wg-easy healthcheck probes and set repository … ([b566a94](https://github.com/karthikeyan-karuppiah/home-lab/commit/b566a94e2261f5f229b086bb097f7106ed0cfcf7))
+* **security:** exclude wg-easy healthcheck probes and set repository runbook URL ([17efe6a](https://github.com/karthikeyan-karuppiah/home-lab/commit/17efe6a8ea91a6e901654a06b2e0880f71cde3ba))
+* **security:** use provisioned loki UID and exclude blocky healthchec… ([3e51650](https://github.com/karthikeyan-karuppiah/home-lab/commit/3e51650c0a9f6047e0741b9c767ff5f57d5d352f))
+* **security:** use provisioned loki UID and exclude blocky healthchecks in runtime alerts ([05f62da](https://github.com/karthikeyan-karuppiah/home-lab/commit/05f62da78097cdaf87c1f9883322052db5988daf))
+* **telemetry:** authenticate grafana-ntfy using dedicated grafana-bot user password ([4850950](https://github.com/karthikeyan-karuppiah/home-lab/commit/48509509f06ed61e80322423bdf3b0383d7f9f37))
+* **telemetry:** authenticate grafana-ntfy using dedicated grafana-bot… ([0328d7f](https://github.com/karthikeyan-karuppiah/home-lab/commit/0328d7f9e56051754319941c38a6e18533246143))
+* **telemetry:** rename secret key from NTFY_TOKEN to NTFY_PASSWORD ([2f9689f](https://github.com/karthikeyan-karuppiah/home-lab/commit/2f9689fedd3103f4da38edc0b446ead2d7ac956b))
+* **telemetry:** rename secret key from NTFY_TOKEN to NTFY_PASSWORD ([ff0c06d](https://github.com/karthikeyan-karuppiah/home-lab/commit/ff0c06d52899d7c4d3851679b05d298f99400ec1))
+* **telemetry:** rename top-level compose secret to ntfy_password ([0214944](https://github.com/karthikeyan-karuppiah/home-lab/commit/02149445c641ad1475a6d4143301cb815332dbae))
+* **telemetry:** rename top-level compose secret to ntfy_password ([29c4321](https://github.com/karthikeyan-karuppiah/home-lab/commit/29c43213b2568de1cf73fb209ffbf2e673a44b1c))
+* **telemetry:** set ntfy basic auth username to tk for token authenti… ([fbc1317](https://github.com/karthikeyan-karuppiah/home-lab/commit/fbc1317ced0f8af9a8b79f75522d5c959a5530c5))
+* **telemetry:** set ntfy basic auth username to tk for token authentication ([9d64ef6](https://github.com/karthikeyan-karuppiah/home-lab/commit/9d64ef67ccc406bc373072272279f77274def7c2))
+* **telemetry:** use bearer token auth by omitting username in grafana-ntfy ([2b57d81](https://github.com/karthikeyan-karuppiah/home-lab/commit/2b57d81d2137f678ee9b6609c87f0ab5d1be1d68))
+* **telemetry:** use bearer token auth by omitting username in grafana… ([19dac6e](https://github.com/karthikeyan-karuppiah/home-lab/commit/19dac6ef78cef7c6aeaaf984a0934763a6a5e2cb))
+* the actions lock ([042f2be](https://github.com/karthikeyan-karuppiah/home-lab/commit/042f2bee8bef1c02d9f7604ae63d754cad649893))
+* **yaml:** fix lint error ([a0c8083](https://github.com/karthikeyan-karuppiah/home-lab/commit/a0c80838eaf5542bf5d0d09470b6202d73515a05))
+
+
+### Documentation
+
+* **architecture:** fix karthikeyan-home-lab.com URLs and cookie domain references ([2206075](https://github.com/karthikeyan-karuppiah/home-lab/commit/2206075a97d863a258c53c332b828bfa6a82ddb5))
+* **architecture:** Fix karthikeyan-home-lab.com URLs and cookie domain references ([4910e96](https://github.com/karthikeyan-karuppiah/home-lab/commit/4910e96b8047f5aa2e4de70f530c65af8781e277))
+* auto-sync service catalog and matrices ([3163e6c](https://github.com/karthikeyan-karuppiah/home-lab/commit/3163e6cff32700c084e8db415e6cffa3a35727ff))
+* auto-sync service catalog and matrices ([ff1add8](https://github.com/karthikeyan-karuppiah/home-lab/commit/ff1add881d6634b2a9498aa917166dc5b0686960))
+* auto-sync service catalog and matrices ([a410dbb](https://github.com/karthikeyan-karuppiah/home-lab/commit/a410dbbac9b4b721707ca4644aa8244e7cecb9a3))
+* auto-sync service catalog and matrices ([91d364a](https://github.com/karthikeyan-karuppiah/home-lab/commit/91d364a410d97d6a3a21af47a465770727880b81))
+* auto-sync service catalog and matrices ([627898e](https://github.com/karthikeyan-karuppiah/home-lab/commit/627898efc9b3d3f4b38a726ccd1c6d77cc1a7125))
+* auto-sync service catalog and matrices ([94ca6fe](https://github.com/karthikeyan-karuppiah/home-lab/commit/94ca6fe6942985aa67c1fe41b4a0616a0d9bc031))
+* auto-sync service catalog and matrices ([dce994a](https://github.com/karthikeyan-karuppiah/home-lab/commit/dce994a9e71b6ea6662c8c7392406e8e4f789273))
+* auto-sync service catalog and matrices ([2ea2091](https://github.com/karthikeyan-karuppiah/home-lab/commit/2ea20918cb67ba986bb27e8349f792ec83fa1272))
+* **security:** add runtime Docker security monitoring and config reference ([b43868e](https://github.com/karthikeyan-karuppiah/home-lab/commit/b43868e481bd5b1dcf73f09ddf43307b7f84b08a))
+* **telemetry:** document ntfy mobile alerting architecture and ADR-008 ([789014b](https://github.com/karthikeyan-karuppiah/home-lab/commit/789014bb52c1c63c63a845ad4f4593ddfa29daaf))
+* **telemetry:** document ntfy mobile alerting architecture and ADR-008 ([552ca9e](https://github.com/karthikeyan-karuppiah/home-lab/commit/552ca9ec11f653af409d60ec74caa02b7c8d1b12))
+
+
+### Miscellaneous Chores
+
+* **deps:** pin wollomatic/socket-proxy docker tag to 3d825f6 ([dd186d7](https://github.com/karthikeyan-karuppiah/home-lab/commit/dd186d750765440f71b96eaecfc985cd805ab737))
+* **deps:** pin wollomatic/socket-proxy docker tag to 3d825f6 ([527f6d3](https://github.com/karthikeyan-karuppiah/home-lab/commit/527f6d392d571a4bca66ca05b7825fa8a1e8b57c))
+* **deps:** update grafana/grafana-oss docker digest to 5dad0df ([3b89e08](https://github.com/karthikeyan-karuppiah/home-lab/commit/3b89e08bd3845d3ebc6015a608e38a097773b8b9))
+* **deps:** update grafana/grafana-oss docker digest to 5dad0df ([d1b6dee](https://github.com/karthikeyan-karuppiah/home-lab/commit/d1b6dee2d133da70f45afb908aaa45f5b048f9da))
+
 ## [1.9.0](https://github.com/karthikeyan-karuppiah/home-lab/compare/v1.8.1...v1.9.0) (2026-12-13)
 
 
