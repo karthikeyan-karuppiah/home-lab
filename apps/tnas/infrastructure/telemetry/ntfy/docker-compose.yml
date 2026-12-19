@@ -109,6 +109,10 @@ services:
     # 1. `/bin/sh -c` launches a lightweight shell wrapper.
     # 2. `grep ... | cut ...` extracts the token value without exposing it in Compose env.
     # 3. `exec` replaces the shell with the Go binary so it retains PID 1 for clean SIGTERM handling.
+    #
+    # - Target Topic: 'grafana-alerts' (subscribe to this topic in the ntfy mobile app)
+    # - Auth Model:   'grafana-bot' publishes alerts (write-only); personal user reads them
+    # - Webhook URL:  Grafana sends alert payloads to http://grafana-ntfy:8080
     entrypoint: >
       /bin/sh -c '
       exec /usr/local/bin/grafana-ntfy
@@ -131,7 +135,7 @@ services:
     # Metadata parsed by sync-docs.yml to auto-generate README service tables
     labels:
       docs.group: "Observability & Telemetry Plane"
-      docs.summary: "Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications"
+      docs.summary: "Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications (topic: grafana-alerts)"
       docs.name: "Grafana-ntfy Bridge"
       docs.internal_ports: "8080/tcp"
       docs.port.8080: "Layer 7 (HTTP) | Internal only (receives Grafana alert webhooks)"

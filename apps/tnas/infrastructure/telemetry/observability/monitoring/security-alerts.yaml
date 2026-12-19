@@ -34,19 +34,21 @@ groups:
           # Step A: Query Loki for matching Docker daemon events over the last 5 minutes.
           # - Filters logs emitted by {container="docker-event-watcher", host="tnas"}
           # - Parses JSON log fields into labels (Action, Actor_Attributes_*)
-          # - Matches only `exec_start.*` so a single `docker exec` fires one alert
-          #   (ignoring the paired `exec_create` event that immediately precedes it)
+          # - Matches `exec_start.*` while excluding known container HEALTHCHECK probes
+          #   (redis-cli ping, docker version) so normal healthchecks do not spam alerts
           - refId: A
             relativeTimeRange:
               from: 300 # 300 seconds (5 minutes) ago
               to: 0     # Now
-            datasourceUid: loki
+            datasourceUid: <YOUR_LOKI_UID>
             model:
               expr: |
                 count_over_time(
                   {container="docker-event-watcher", host="tnas"}
                   | json
-                  | Action=~"exec_start.*" [5m]
+                  | Action=~"exec_start.*"
+
+                  | Action!~"exec_start: (redis-cli ping|docker version.*)" [5m]
                 )
 
           # Step C: Server-side threshold expression evaluating the count from Step A
@@ -93,7 +95,7 @@ groups:
             relativeTimeRange:
               from: 300
               to: 0
-            datasourceUid: loki
+            datasourceUid: <YOUR_LOKI_UID>
             model:
               expr: |
                 count_over_time(
