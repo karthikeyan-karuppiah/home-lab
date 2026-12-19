@@ -2,7 +2,7 @@
 
 * **Stack Path:** `apps/tnas/infrastructure/telemetry/ntfy/docker-compose.yml`
 * **Networks:** `proxy` (external ingress/Grafana link) & `ntfy-internal` (isolated bridge)
-* **Endpoints:** `https://home.lab` (Mobile Client) | `http://grafana-ntfy:8080` (Internal Webhook)
+* **Endpoints:** `https://karthikeyan-home-lab.com` (Mobile Client) | `http://grafana-ntfy:8080` (Internal Webhook)
 * **Secrets:** `apps/tnas/infrastructure/telemetry/ntfy/docker-compose.enc.env` (SOPS + age)
 
 ---
@@ -34,7 +34,7 @@ To keep alerting 100% private, zero-cost, and self-contained behind the WireGuar
 ```
 
 ### Multi-Layer Defense
-1. **Zero Public Exposure:** Neither `ntfy` nor `grafana-ntfy` publishes host ports. Mobile clients reach `https://home.lab` exclusively through the encrypted **WireGuard** tunnel, resolved locally by **Blocky DNS** (`192.168.1.110`) and terminated by **Nginx Proxy Manager**.
+1. **Zero Public Exposure:** Neither `ntfy` nor `grafana-ntfy` publishes host ports. Mobile clients reach `https://karthikeyan-home-lab.com` exclusively through the encrypted **WireGuard** tunnel, resolved locally by **Blocky DNS** (`192.168.1.110`) and terminated by **Nginx Proxy Manager**.
 2. **Network Micro-Segmentation:** `grafana-ntfy` communicates with `ntfy` over an isolated `ntfy-internal` bridge network. Only `grafana-ntfy` attaches to `proxy` to receive internal Grafana webhooks, and only `ntfy` attaches to `proxy` for reverse-proxy WebSocket ingress.
 3. **Default-Deny & Least-Privilege ACLs (`deny-all`):** Anonymous access is globally disabled (`NTFY_AUTH_DEFAULT_ACCESS=deny-all`). Grafana authenticates as a dedicated non-admin service account (`grafana-bot`) restricted strictly to `write-only` access on the `grafana-alerts` topic—preventing it from reading messages, subscribing to topics, or modifying server users.
 4. **RAM-Mounted SOPS Secrets (`CL-0020`):** The `grafana-bot` password is encrypted at rest in Git via SOPS + age (`docker-compose.enc.env`), mounted read-only at `/run/secrets/ntfy_password`, and injected into process memory at container boot without appearing in `environment:` or `docker inspect`.
@@ -63,9 +63,9 @@ sequenceDiagram
     rect rgb(30, 41, 59)
         Note over Phone,NTFY: Stage 1: Zero-Trust Mobile Subscription (WebSocket Stream)
         Phone->>WG: Establish encrypted WireGuard tunnel
-        Phone->>DNS: Query A record for ntfy.home.lab
+        Phone->>DNS: Query A record for ntfy.karthikeyan-home-lab.com
         DNS-->>Phone: 192.168.1.110
-        Phone->>NPM: WSS Subscribe https://home.lab (carthy_k)
+        Phone->>NPM: WSS Subscribe https://karthikeyan-home-lab.com
         NPM->>NTFY: Proxy WebSocket connection (proxy net, Authelia bypassed)
         NTFY-->>Phone: 101 Switching Protocols (Live push stream active)
     end
@@ -102,7 +102,7 @@ sequenceDiagram
 | Variable | Value | Purpose |
 | :--- | :--- | :--- |
 | `TZ` | `Europe/Stockholm` | Aligns server timestamps and log entries with local NAS time. |
-| `NTFY_BASE_URL` | `https://home.lab` | External URL used to construct valid attachment and web UI links. |
+| `NTFY_BASE_URL` | `https://karthikeyan-home-lab.com` | External URL used to construct valid attachment and web UI links. |
 | `NTFY_CACHE_FILE` | `/var/cache/ntfy/cache.db` | Persistent SQLite database queuing missed alerts while mobile clients are offline. |
 | `NTFY_AUTH_FILE` | `/var/lib/ntfy/user.db` | Persistent SQLite database storing users, password hashes, and topic ACLs. |
 | `NTFY_AUTH_DEFAULT_ACCESS` | `deny-all` | Enforces zero-trust default deny on all topics for unauthenticated requests. |

@@ -91,7 +91,7 @@ services:
     labels:
       docs.group: "Edge Ingress, Routing & Identity"
       docs.summary: "Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider"
-      docs.url: "https://auth.karthikeyan-home-lab:8443"
+      docs.url: "https://auth.karthikeyan-home-lab.com:8443"
       docs.name: "Authelia"
       docs.internal_ports: "9091/tcp"
       docs.port.9091: "Layer 7 (HTTP) | Internal only (reached via NPM)"
