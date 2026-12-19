@@ -18,12 +18,12 @@ Your containers connect across **four distinct network layers**:
 ┌───────────────────────────────────────────────────────────────────────────────────┐
 │  Layer 1: TerraMaster NAS Host Network (192.168.1.100)                            │
 │                                                                                   │
-│  ┌─────────────────────┐    2. DNS Query (music.home)     ┌────────────────────┐  │
+│  ┌─────────────────────┐    2. DNS Query (https://karthikeyan-home-lab.com)     ┌────────────────────┐  │
 │  │      wg-easy        │ ───────────────────────────────► │       blocky       │  │
 │  │ (UDP 51820 on Host) │ ◄─────────────────────────────── │  (Port 53 on Host) │  │
 │  └─────────────────────┘    Returns: 192.168.1.100        └────────────────────┘  │
 │             │                                                                     │
-│             │ 3. HTTP Request (Host: music.home -> 192.168.1.100:8080)            │
+│             │ 3. HTTP Request (Host: https://karthikeyan-home-lab.com -> 192.168.1.100:8080)            │
 │             ▼                                                                     │
 │  ┌─────────────────────────────────────────────────────────────────────────────┐  │
 │  │  Layer 2: Shared Docker Bridge Network ("proxy")                            │  │
@@ -68,7 +68,7 @@ Your containers connect across **four distinct network layers**:
 
 ## Step-by-Step Packet Flow in Your Exact Compose Files
 
-When you open `http://music.home:8080` on your iPhone over 5G, traffic travels through these five user-plane steps, while telemetry discovery runs across step six:
+When you open `http://karthikeyan-home-lab.com` on your iPhone over 5G, traffic travels through these five user-plane steps, while telemetry discovery runs across step six:
 
 ### 1. iPhone $\rightarrow$ `wg-easy` (Host Port `51820/udp`)
 * **In your Compose file:** `ports: - "51820:51820/udp"` and `sysctls: - net.ipv4.ip_forward=1`.
@@ -78,11 +78,11 @@ When you open `http://music.home:8080` on your iPhone over 5G, traffic travels t
 * **In your Compose files:**
   * Inside `wg-easy`'s `docker-compose.enc.env`, `WG_DEFAULT_DNS` is set to your NAS IP (`192.168.1.100`) or VPN gateway (`10.8.0.1`).
   * Inside `blocky`'s `docker-compose.yml`, `ports: - "53:53/udp"` binds Blocky directly to port `53` on your NAS.
-* **What happens:** Because `wg-easy` is NOT connected to Blocky via Docker Compose `depends_on`, they meet on the **host network interface**. Your iPhone sends a standard DNS packet to `192.168.1.100:53`, Docker's port mapping hands it to `blocky`, and Blocky replies: *"`music.home` is at `192.168.1.100`."*
+* **What happens:** Because `wg-easy` is NOT connected to Blocky via Docker Compose `depends_on`, they meet on the **host network interface**. Your iPhone sends a standard DNS packet to `192.168.1.100:53`, Docker's port mapping hands it to `blocky`, and Blocky replies: *"`https://karthikeyan-home-lab.com` is at `192.168.1.100`."*
 
 ### 3. iPhone $\rightarrow$ `nginx-proxy-manager` (Host Port `8080:80` / `8443:443`)
 * **In your Compose file:** `ports: - "8080:80"` and `"8443:443"`.
-* **What happens:** Now that your phone knows `music.home` = `192.168.1.100`, your browser connects to `192.168.1.100:8080` (avoiding TerraMaster TOS's native `80`/`443` admin ports). Docker's port mapping forwards that traffic straight into `nginx-proxy-manager` on internal port `80`.
+* **What happens:** Now that your phone knows `https://karthikeyan-home-lab.com` = `192.168.1.100`, your browser connects to `192.168.1.100:8080` (avoiding TerraMaster TOS's native `80`/`443` admin ports). Docker's port mapping forwards that traffic straight into `nginx-proxy-manager` on internal port `80`.
 
 ### 4. `nginx-proxy-manager` $\leftrightarrow$ `authelia` $\rightarrow$ Apps (Internal `proxy` Network)
 * **In your Compose files:** `networks: - proxy` (created by NPM with `name: proxy` and joined by `authelia`, `navidrome`, and `wg-easy` via `external: true`).
