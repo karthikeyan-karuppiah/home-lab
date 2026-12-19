@@ -49,7 +49,7 @@ groups:
                     | json
                     | Action=~"exec_start.*"
 
-                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1)"
+                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1|.*wg show.*)"
                     | Actor_Attributes_name!="" [5m]
                   )
                 )
