@@ -1,31 +1,106 @@
 # ==============================================================================
-# Grafana Unified Alerting Contact Points & Notification Policies
+# Grafana Unified Alerting Contact Points, Templates & Notification Policies
 # Location: apps/tnas/observability/monitoring/notification-policies.yaml
 # Mounted to: /etc/grafana/provisioning/alerting/notification-policies.yaml
 # ==============================================================================
-# Routes all firing Grafana alerts to the local grafana-ntfy webhook bridge,
-# which formats and publishes them to the 'grafana-alerts' topic on ntfy.
+# Provisions three core Alertmanager components declaratively (zero ClickOps):
+#   1. `templates`:       Go text/template definitions that replace Grafana's
+#                         noisy default metric dump with a crisp incident card.
+#   2. `contactPoints`:   Defines the local HTTP webhook bridge (`grafana-ntfy`)
+#                         that forwards formatted payloads to `ntfy` ('grafana-alerts').
+#   3. `policies`:        Sets the root notification routing tree so every firing
+#                         and resolved alert automatically delivers to `grafana-ntfy`.
 # ==============================================================================
 
 apiVersion: 1
 
-contactPoints:
+# ------------------------------------------------------------------------------
+# 1. Custom Go Notification Templates
+# ------------------------------------------------------------------------------
+# Replaces Grafana's verbose built-in template (which dumps raw `Value: A=5, C=1`
+# frames and internal labels) with a structured, human-readable incident layout.
+# Works universally across both Loki security alerts and Prometheus metric alerts.
+templates:
   - orgId: 1
+    name: ntfy-incident-template
+    template: |
+      {{/* --------------------------------------------------------------------
+           Title Template (`ntfy.title`)
+           - Checks `.Status` ("firing" vs "resolved")
+           - Maps `.CommonLabels.severity` ("critical", "warning", or fallback)
+             to an immediate visual prefix so urgency is clear on a lock screen.
+           -------------------------------------------------------------------- */}}
+      {{ define "ntfy.title" -}}
+      {{ if eq .Status "firing" -}}
+        {{ if eq .CommonLabels.severity "critical" }}🚨 [CRITICAL]{{ else if eq .CommonLabels.severity "warning" }}⚠️ [WARNING]{{ else }}🔔 [FIRING]{{ end }} {{ .CommonLabels.alertname }}
+      {{- else -}}
+        ✅ [RESOLVED] {{ .CommonLabels.alertname }}
+      {{- end -}}
+      {{- end }}
+
+      {{/* --------------------------------------------------------------------
+           Message Body Template (`ntfy.message`)
+           - Loops over all grouped alerts in `.Alerts`
+           - Inserts a `---` divider only when multiple alerts fire in one batch
+           - Uses `{{ if ... }}` guards so container-specific fields (Container,
+             Event) are omitted cleanly on host-level Prometheus alerts
+           - Converts `.StartsAt` to `Europe/Stockholm` local time via `.Local`
+           -------------------------------------------------------------------- */}}
+      {{ define "ntfy.message" -}}
+      {{ range $i, $alert := .Alerts -}}
+      {{ if $i }}
+      ---
+      {{ end -}}
+      📌 Summary: {{ or $alert.Annotations.summary $alert.Labels.alertname }}
+      🖥️ Host: {{ or $alert.Labels.host "tnas" }}{{ if $alert.Labels.environment }} ({{ $alert.Labels.environment }}){{ end }}
+      {{ if $alert.Labels.Actor_Attributes_name }}🐳 Container: {{ $alert.Labels.Actor_Attributes_name }}{{ end }}
+      {{ if $alert.Labels.Action }}⚡ Event: {{ $alert.Labels.Action }}{{ end }}
+      📝 Details: {{ or $alert.Annotations.description "No additional details provided." }}
+      🕒 Time: {{ ($alert.StartsAt.Local).Format "2006-01-02 15:04:05 MST" }}
+      {{ if $alert.Annotations.runbook_url }}📖 Runbook: {{ $alert.Annotations.runbook_url }}{{ end }}
+      {{ end -}}
+      {{- end }}
+
+# ------------------------------------------------------------------------------
+# 2. Contact Points (Alert Destinations)
+# ------------------------------------------------------------------------------
+contactPoints:
+  # Organization ID in Grafana (1 is the default main org)
+  - orgId: 1
+    # Referenced by the root notification policy below
     name: grafana-ntfy
     receivers:
+      # Unique immutable identifier for this receiver across restarts/rebuilds
       - uid: grafana-ntfy-webhook
+        # Sends JSON payload over HTTP to the internal `academo/grafana-ntfy` bridge
         type: webhook
         settings:
+          # Resolved via Docker DNS over the shared `proxy` bridge network
           url: http://grafana-ntfy:8080
           httpMethod: POST
+          # Binds the rendered Go templates above to the webhook title & body
+          title: '{{ template "ntfy.title" . }}'
+          message: '{{ template "ntfy.message" . }}'
+        # Send a follow-up `✅ [RESOLVED]` notification when the condition clears
         disableResolveMessage: false
 
+# ------------------------------------------------------------------------------
+# 3. Root Notification Policy (Default Routing & Batching Timers)
+# ------------------------------------------------------------------------------
 policies:
   - orgId: 1
+    # Catch-all default receiver for any alert rule without a custom route
     receiver: grafana-ntfy
+    # Group simultaneous alerts sharing the same folder and rule name into one
+    # consolidated notification rather than flooding your phone separately
     group_by:
       - grafana_folder
       - alertname
+    # Wait 10 seconds after the first alert fires to batch any companion events
+    # (e.g., multiple containers affected simultaneously) into one message
     group_wait: 10s
+    # Minimum interval before sending updates about newly added alerts in an
+    # already-firing group
     group_interval: 1m
+    # Re-notify every 4 hours if a critical/warning condition remains unresolved
     repeat_interval: 4h
