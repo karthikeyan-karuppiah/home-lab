@@ -31,26 +31,23 @@ groups:
         # Fire immediately on the first evaluation match (no pending grace period)
         for: 0s
         data:
-          # Step A: Query Loki for matching Docker daemon events over the last 5 minutes.
-          # - Filters logs emitted by {container="docker-event-watcher", host="tnas"}
-          # - Parses JSON log fields into labels (Action, Actor_Attributes_*)
-          # - Matches `exec_start.*` while excluding known container HEALTHCHECK probes
-          #   (redis-cli ping, /app/blocky healthcheck, docker version, kill -0 1)
-          #   so routine container healthchecks do not spam alerts
+          # Step A: Aggregate matching Docker exec events by container name, image, and action
+          # so Grafana Alerting receives a single uniquely-labeled series per container.
           - refId: A
             relativeTimeRange:
               from: 300 # 300 seconds (5 minutes) ago
               to: 0     # Now
-            # Matches the locked UID provisioned in grafana-datasources.yaml
             datasourceUid: loki
             model:
               expr: |
-                count_over_time(
-                  {container="docker-event-watcher", host="tnas"}
-                  | json
-                  | Action=~"exec_start.*"
+                sum by (Actor_Attributes_name, Actor_Attributes_image, Action) (
+                  count_over_time(
+                    {container="docker-event-watcher", host="tnas"}
+                    | json
+                    | Action=~"exec_start.*"
 
-                  | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|docker version.*|/bin/sh -c kill -0 1)" [5m]
+                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1)" [5m]
+                  )
                 )
 
           # Step C: Server-side threshold expression evaluating the count from Step A
@@ -64,7 +61,7 @@ groups:
                     type: gt # Trigger if count > 0
                     params: [0]
 
-        # Dynamic message templates populated using parsed JSON labels from the Loki log
+        # Dynamic message templates populated using the grouped labels from Step A
         annotations:
           summary: "Command executed inside container {{ $labels.Actor_Attributes_name }}"
           description: "Docker Engine logged {{ $labels.Action }} on container {{ $labels.Actor_Attributes_name }} (image: {{ $labels.Actor_Attributes_image }})."
@@ -87,26 +84,22 @@ groups:
         condition: C
         for: 0s
         data:
-          # Step A: Query Loki for container creation events lacking Compose metadata.
-          # - Selects Docker event stream on 'tnas'
-          # - Extracts JSON event attributes as labels
-          # - Filters only `Action="create"`
-          # - Excludes Docker Compose stacks (`com_docker_compose_project=""`)
-          # - Excludes ephemeral containers spawned by Renovate (`renovate.*`)
+          # Step A: Aggregate non-Compose container creation events by container name and image
           - refId: A
             relativeTimeRange:
               from: 300
               to: 0
-            # Matches the locked UID provisioned in grafana-datasources.yaml
             datasourceUid: loki
             model:
               expr: |
-                count_over_time(
-                  {container="docker-event-watcher", host="tnas"}
-                  | json
-                  | Action="create"
-                  | Actor_Attributes_com_docker_compose_project=""
-                  | Actor_Attributes_name!~"renovate.*" [5m]
+                sum by (Actor_Attributes_name, Actor_Attributes_image) (
+                  count_over_time(
+                    {container="docker-event-watcher", host="tnas"}
+                    | json
+                    | Action="create"
+                    | Actor_Attributes_com_docker_compose_project=""
+                    | Actor_Attributes_name!~"renovate.*" [5m]
+                  )
                 )
 
           # Step C: Fire if at least 1 matching container creation event occurred
