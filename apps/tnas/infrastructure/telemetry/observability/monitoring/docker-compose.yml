@@ -22,11 +22,12 @@ services:
       - ALL
 
     tmpfs:
-      - /tmp
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
 
     # Connect strictly to wollomatic/socket-proxy over TCP (ADR-007 — never docker.sock)
     environment:
       - DOCKER_HOST=tcp://socket-proxy:2375
+      - DOCKER_CONFIG=/tmp/.docker  # Prevent CLI warning/failure writing to /.docker on read-only rootfs
       - TZ=Europe/Stockholm
 
     # Stream Docker daemon security events as single-line JSON to stdout;
@@ -53,8 +54,10 @@ services:
           memory: 64M
 
     healthcheck:
-      test: ["CMD", "docker", "version", "--format", "{{.Client.Version}}"]
-      interval: 60s
+      # Check that the main 'docker events' stream process (PID 1) is actively running
+      # without making extra API calls that socket-proxy regex rules might block
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
       timeout: 5s
       retries: 3
       start_period: 5s

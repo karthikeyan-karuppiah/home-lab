@@ -138,6 +138,8 @@ services:
         target: /etc/grafana/provisioning/dashboards/tnas.yaml
       - source: grafana_security_alerts
         target: /etc/grafana/provisioning/alerting/security-alerts.yaml
+      - source: grafana_datasources_provider
+        target: /etc/grafana/provisioning/datasources/datasources.yaml
 
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
@@ -285,6 +287,8 @@ configs:
     file: ./grafana-dashboards.yaml
   grafana_security_alerts:
     file: ./monitoring/security-alerts.yaml
+  grafana_datasources_provider:
+    file: ./monitoring/grafana-datasources.yaml
 secrets:
   grafana_admin_password:
     file: ./docker-compose.enc.env

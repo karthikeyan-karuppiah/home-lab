@@ -40,6 +40,9 @@ groups:
             relativeTimeRange:
               from: 300 # 300 seconds (5 minutes) ago
               to: 0     # Now
+            # Auto-generated Loki datasource UID from Grafana UI:
+            # Connections -> Data sources -> Loki (last segment of URL)
+            # Or via TNAS CLI: sqlite3 /Volume1/DockerAppsData/grafana/grafana.db "SELECT uid FROM data_source WHERE type='loki';"
             datasourceUid: P8E80F9AEF21F6940
             model:
               expr: |
@@ -95,6 +98,9 @@ groups:
             relativeTimeRange:
               from: 300
               to: 0
+            # Auto-generated Loki datasource UID from Grafana UI:
+            # Connections -> Data sources -> Loki (last segment of URL)
+            # Or via TNAS CLI: sqlite3 /Volume1/DockerAppsData/grafana/grafana.db "SELECT uid FROM data_source WHERE type='loki';"
             datasourceUid: P8E80F9AEF21F6940
             model:
               expr: |
