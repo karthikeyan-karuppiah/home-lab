@@ -54,14 +54,9 @@ services:
           cpus: '0.10'
           memory: 64M
 
-    healthcheck:
-      # Check that the main 'docker events' stream process (PID 1) is actively running
-      # without making extra API calls that socket-proxy regex rules might block
-      test: ["CMD-SHELL", "kill -0 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
+    # No healthcheck block: Docker runs healthchecks via `docker exec`, which would
+    # emit false-positive `exec_start` audit events every interval. If `docker events`
+    # disconnects or exits, PID 1 terminates and `restart: unless-stopped` recovers it.
 
     labels:
       docs.group: "Observability & Telemetry Plane"
