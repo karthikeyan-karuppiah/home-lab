@@ -40,7 +40,7 @@ groups:
             relativeTimeRange:
               from: 300 # 300 seconds (5 minutes) ago
               to: 0     # Now
-            datasourceUid: <YOUR_LOKI_UID>
+            datasourceUid: P8E80F9AEF21F6940
             model:
               expr: |
                 count_over_time(
@@ -95,7 +95,7 @@ groups:
             relativeTimeRange:
               from: 300
               to: 0
-            datasourceUid: <YOUR_LOKI_UID>
+            datasourceUid: P8E80F9AEF21F6940
             model:
               expr: |
                 count_over_time(
