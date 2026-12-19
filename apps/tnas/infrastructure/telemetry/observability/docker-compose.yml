@@ -283,7 +283,8 @@ configs:
     file: ./config.alloy
   grafana_dashboards_provider:
     file: ./grafana-dashboards.yaml
-
+  grafana_security_alerts:
+    file: ./monitoring/security-alerts.yaml
 secrets:
   grafana_admin_password:
     file: ./docker-compose.enc.env
