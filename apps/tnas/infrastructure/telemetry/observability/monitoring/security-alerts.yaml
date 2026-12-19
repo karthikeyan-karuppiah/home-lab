@@ -30,15 +30,18 @@ groups:
         condition: C
         # Fire immediately on the first evaluation match (no pending grace period)
         for: 0s
+        # Treat empty Loki results as normal/OK instead of firing NoData alerts
+        noDataState: OK
+        execErrState: Error
         data:
-          # Step A: Aggregate matching Docker exec events by container name, image, and action
-          # so Grafana Alerting receives a single uniquely-labeled series per container.
+          # Step A: Instant LogQL query returning a single scalar count per uniquely-labeled container
           - refId: A
             relativeTimeRange:
               from: 300 # 300 seconds (5 minutes) ago
               to: 0     # Now
             datasourceUid: loki
             model:
+              queryType: instant
               expr: |
                 sum by (Actor_Attributes_name, Actor_Attributes_image, Action) (
                   count_over_time(
@@ -46,11 +49,12 @@ groups:
                     | json
                     | Action=~"exec_start.*"
 
-                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1)" [5m]
+                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1)"
+                    | Actor_Attributes_name!="" [5m]
                   )
                 )
 
-          # Step C: Server-side threshold expression evaluating the count from Step A
+          # Step C: Server-side threshold expression evaluating the instant count from Step A
           - refId: C
             datasourceUid: __expr__
             model:
@@ -83,14 +87,17 @@ groups:
         title: "Runtime Security: Non-Compose container created on TNAS"
         condition: C
         for: 0s
+        noDataState: OK
+        execErrState: Error
         data:
-          # Step A: Aggregate non-Compose container creation events by container name and image
+          # Step A: Instant LogQL query returning a single scalar count per non-Compose container
           - refId: A
             relativeTimeRange:
               from: 300
               to: 0
             datasourceUid: loki
             model:
+              queryType: instant
               expr: |
                 sum by (Actor_Attributes_name, Actor_Attributes_image) (
                   count_over_time(
@@ -98,7 +105,8 @@ groups:
                     | json
                     | Action="create"
                     | Actor_Attributes_com_docker_compose_project=""
-                    | Actor_Attributes_name!~"renovate.*" [5m]
+                    | Actor_Attributes_name!~"renovate.*"
+                    | Actor_Attributes_name!="" [5m]
                   )
                 )
 
