@@ -1,0 +1,72 @@
+services:
+  # --------------------------------------------------------------------------
+  # Docker Event Watcher - Runtime Container & Exec Audit Streamer
+  # --------------------------------------------------------------------------
+  docker-event-watcher:
+    image: docker.io/docker:27-cli
+    container_name: docker-event-watcher
+    restart: unless-stopped
+
+    # Runs strictly unprivileged (no host volume mounts required)
+    user: "65534:65534"
+
+    # CL-0007: Protect container root filesystem against unauthorized runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation via setuid/setgid binaries
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    tmpfs:
+      - /tmp
+
+    # Connect strictly to wollomatic/socket-proxy over TCP (ADR-007 — never docker.sock)
+    environment:
+      - DOCKER_HOST=tcp://socket-proxy:2375
+      - TZ=Europe/Stockholm
+
+    # Stream Docker daemon security events as single-line JSON to stdout;
+    # Grafana Alloy automatically tails container stdout logs into Loki.
+    command:
+      - "events"
+      - "--filter"
+      - "type=container"
+      - "--filter"
+      - "type=volume"
+      - "--filter"
+      - "type=network"
+      - "--format"
+      - "{{json .}}"
+
+    networks:
+      - socket-proxy
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Lightweight streaming client ceiling
+          cpus: '0.10'
+          memory: 64M
+
+    healthcheck:
+      test: ["CMD", "docker", "version", "--format", "{{.Client.Version}}"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Read-only Docker Engine runtime audit streamer (exec & container lifecycle events -> Loki)"
+      docs.name: "Docker Event Watcher"
+
+# ----------------------------------------------------------------------------
+# External Networks
+# ----------------------------------------------------------------------------
+networks:
+  socket-proxy:
+    external: true

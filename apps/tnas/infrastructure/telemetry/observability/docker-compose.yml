@@ -136,6 +136,8 @@ services:
     configs:
       - source: grafana_dashboards_provider
         target: /etc/grafana/provisioning/dashboards/tnas.yaml
+      - source: grafana_security_alerts
+        target: /etc/grafana/provisioning/alerting/security-alerts.yaml
 
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana

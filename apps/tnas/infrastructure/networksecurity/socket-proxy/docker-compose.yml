@@ -39,7 +39,7 @@ services:
       # Client Authorization: Resolves 'alloy' via Docker internal DNS and drops
       # connections from any other container IP on the socket-proxy network.
       # (Update to -allowfrom=alloy,traefik when migrating to Traefik v3 per ADR-004)
-      - -allowfrom=alloy
+      - -allowfrom=alloy,docker-event-watcher
 
       - -listenip=0.0.0.0
       - -proxyport=2375
