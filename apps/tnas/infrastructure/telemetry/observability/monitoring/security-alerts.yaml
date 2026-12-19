@@ -1,0 +1,127 @@
+# ==============================================================================
+# Grafana Unified Alerting Provisioning File (ADR-010)
+# Location: apps/tnas/observability/monitoring/security-alerts.yaml
+# Mounted to: /etc/grafana/provisioning/alerting/security-alerts.yaml
+# ==============================================================================
+# Defines runtime security alert rules evaluated against Docker events stored in Loki.
+# ==============================================================================
+
+apiVersion: 1
+
+groups:
+  # Organization ID in Grafana (1 is the default main org)
+  - orgId: 1
+    # Unique name for this evaluation group
+    name: docker-runtime-security
+    # Target folder in the Grafana Alerting UI where these rules will appear
+    folder: Security Alerts
+    # How frequently Grafana evaluates all rules in this group
+    interval: 1m
+
+    rules:
+      # ------------------------------------------------------------------------
+      # Alert 1: Interactive Shell / Command Execution Inside a Container
+      # Purpose: Detects manual or unexpected `docker exec` sessions, which often
+      #          indicate ad-hoc debugging or post-exploitation activity.
+      # ------------------------------------------------------------------------
+      - uid: docker-exec-detected
+        title: "Runtime Security: docker exec detected in container"
+        # Points to refId 'C' (the threshold expression) as the firing condition
+        condition: C
+        # Fire immediately on the first evaluation match (no pending grace period)
+        for: 0s
+        data:
+          # Step A: Query Loki for matching Docker daemon events over the last 5 minutes.
+          # - Filters logs emitted by {container="docker-event-watcher", host="tnas"}
+          # - Parses JSON log fields into labels (Action, Actor_Attributes_*)
+          # - Matches only `exec_start.*` so a single `docker exec` fires one alert
+          #   (ignoring the paired `exec_create` event that immediately precedes it)
+          - refId: A
+            relativeTimeRange:
+              from: 300 # 300 seconds (5 minutes) ago
+              to: 0     # Now
+            datasourceUid: loki
+            model:
+              expr: |
+                count_over_time(
+                  {container="docker-event-watcher", host="tnas"}
+                  | json
+                  | Action=~"exec_start.*" [5m]
+                )
+
+          # Step C: Server-side threshold expression evaluating the count from Step A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt # Trigger if count > 0
+                    params: [0]
+
+        # Dynamic message templates populated using parsed JSON labels from the Loki log
+        annotations:
+          summary: "Command executed inside container {{ $labels.Actor_Attributes_name }}"
+          description: "Docker Engine logged {{ $labels.Action }} on container {{ $labels.Actor_Attributes_name }} (image: {{ $labels.Actor_Attributes_image }})."
+          runbook_url: "https://github.com"
+
+        # Custom metadata labels used for routing in Grafana Contact Points / Notification Policies
+        labels:
+          severity: critical
+          team: security
+          environment: production
+          host: tnas
+
+      # ------------------------------------------------------------------------
+      # Alert 2: Ad-Hoc Container Creation Outside Doco-CD / Docker Compose
+      # Purpose: Catches unmanaged containers spun up via `docker run` or rogue
+      #          processes, while ignoring legitimate Compose stacks and Renovate.
+      # ------------------------------------------------------------------------
+      - uid: docker-container-spawned
+        title: "Runtime Security: Non-Compose container created on TNAS"
+        condition: C
+        for: 0s
+        data:
+          # Step A: Query Loki for container creation events lacking Compose metadata.
+          # - Selects Docker event stream on 'tnas'
+          # - Extracts JSON event attributes as labels
+          # - Filters only `Action="create"`
+          # - Excludes Docker Compose stacks (`com_docker_compose_project=""`)
+          # - Excludes ephemeral containers spawned by Renovate (`renovate.*`)
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              expr: |
+                count_over_time(
+                  {container="docker-event-watcher", host="tnas"}
+                  | json
+                  | Action="create"
+                  | Actor_Attributes_com_docker_compose_project=""
+                  | Actor_Attributes_name!~"renovate.*" [5m]
+                )
+
+          # Step C: Fire if at least 1 matching container creation event occurred
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+
+        annotations:
+          summary: "Ad-hoc container created: {{ $labels.Actor_Attributes_name }}"
+          description: "Container {{ $labels.Actor_Attributes_name }} ({{ $labels.Actor_Attributes_image }}) was created without a Docker Compose project label."
+          runbook_url: "https://github.com"
+
+        labels:
+          severity: warning
+          team: infrastructure
+          environment: production
+          host: tnas

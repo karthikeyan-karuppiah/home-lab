@@ -68,6 +68,7 @@ flowchart TB
         %% 4. Observability + Alerting Plane
         subgraph OBS ["📊 Observability & Alerting Plane"]
             direction LR
+            Watcher["Docker Event Watcher"]:::obs
             Alloy["Grafana Alloy"]:::obs
             Loki["Loki (12h)"]:::obs
             Prom["Prometheus"]:::obs
@@ -110,6 +111,8 @@ flowchart TB
     Graf -->|"Webhook (:8080)"| Bridge
     Bridge -->|"Push (ntfy-internal)"| Ntfy
     SockProxy --> Sock
+    Watcher -->|":2375 Events"| SockProxy
+    Watcher -->|":ro File Tail"| Alloy
 
     %% Control
     Doco --> Sock
@@ -303,6 +306,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 - No container mounts the real Docker socket
 - Secrets encrypted at rest in Git (SOPS + age)
 - Every PR is scanned for secrets, CVEs, and CIS Docker issues
+- Real-time Docker runtime audit alerting (`exec_start` and non-Compose container detection via Loki + Grafana)
 
 See **[SECURITY.md](SECURITY.md)** for the full threat model and reporting process.
 
