@@ -65,44 +65,40 @@ groups:
             model:
               # `instant` evaluates the `[5m]` window once at the current timestamp
               # instead of returning 300 separate 1-second range steps
-              queryType: instant
               expr: |
-                # Collapse matching events by container name, image, and exact command
-                # so Grafana receives ONE uniquely-labeled series per container+action
-                # (prevents "frame cannot uniquely be identified by its labels" errors)
-                # and preserves these labels for our ntfy notification template.
                 sum by (Actor_Attributes_name, Actor_Attributes_image, Action) (
                   count_over_time(
-                    # 1. Stream selector: read only Docker Engine audit events on TNAS
                     {container="docker-event-watcher", host="tnas"}
+                    | json
+                    | Action=~"exec_start.*"
+                    | Action!~"exec_start: (/bin/sh -c )?(redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|wget --no-verbose --tries=1 --spider http://localhost:9091/api/health|/usr/bin/timeout 5s /bin/sh -c \"/usr/bin/wg show \\| /bin/grep -q interface \\|\\| exit 1\"|docker version.*|kill -0 1)"
+                    | Actor_Attributes_name!="" [5m]
 
+                    # No Blank Lines Inside expr: |: Make sure there is no blank line between | Action=~"exec_start.*" and | Action!~...
+                    # inside our LogQL expr: | block (a blank line inside a LogQL pipeline can break query parsing in Loki). is the reason comments for above is here in below
+                    # 1. Stream selector: read only Docker Engine audit events on TNAS
+                    # -> {container="docker-event-watcher", host="tnas"}
                     # 2. Parse single-line JSON output from `docker events --format '{{json .}}'`
                     #    into queryable labels (Action, Actor_Attributes_name, etc.)
-                    | json
-
+                    # -> | json
                     # 3. Match `exec_start.*` only: Docker emits `exec_create` followed
                     #    immediately by `exec_start` for every exec; matching only
                     #    `exec_start` prevents duplicate alerts for a single command.
-                    | Action=~"exec_start.*"
-
+                    # -> | Action=~"exec_start.*"
                     # 4. Exclude built-in container `HEALTHCHECK` probes:
-                    #    Docker runs container healthchecks internally via `exec_start`.
-                    #    We filter out known stack healthcheck patterns so routine
-                    #    30s/60s probes stay silent while any manual command triggers:
-                    #      - `redis-cli ping`     -> authelia-redis healthcheck
-                    #      - `.*healthcheck.*`    -> blocky, doco-cd, authelia scripts
-                    #      - `docker version.*`   -> docker-cli / sidecar probes
-                    #      - `/bin/sh -c kill -0 1` -> PID 1 liveness healthchecks
-                    #      - `.*wg show.*`        -> wg-easy WireGuard interface check
-                    #      - `.*wget.*` / `.*curl.*` -> HTTP endpoint healthchecks (e.g. navidrome)
-
-                    | Action!~"exec_start: (redis-cli ping|.*healthcheck.*|docker version.*|/bin/sh -c kill -0 1|.*wg show.*|.*wget.*|.*curl.*)"
-
-                    # 5. Guard against malformed/empty container name labels
-                    | Actor_Attributes_name!="" [5m]
+                    #    Docker executes container healthchecks internally via `exec_start`.
+                    #    We allowlist exact known stack healthcheck commands (with optional
+                    #    `(/bin/sh -c )?` wrapper for `CMD-SHELL` probes) so routine 30s/60s
+                    #    probes stay silent while any manual or malicious command triggers:
+                    #      - `redis-cli ping`                 -> authelia-redis healthcheck
+                    #      - `/app/blocky healthcheck`        -> blocky DNS binary probe
+                    #      - `(/app)?/doco-cd healthcheck`    -> doco-cd GitOps agent probe
+                    #      - `wget ... :9091/api/health`      -> authelia exact HTTP probe
+                    #      - `/usr/bin/timeout 5s ... wg show` -> wg-easy WireGuard interface probe
+                    #      - `docker version.*`               -> docker-cli / sidecar probes
+                    #      - `kill -0 1`                      -> PID 1 process liveness checks
                   )
                 )
-
           # --------------------------------------------------------------------
           # Step C: Server-Side Threshold Expression
           # --------------------------------------------------------------------
