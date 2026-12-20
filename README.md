@@ -173,8 +173,9 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
+| **docker-event-watcher** | `docker.io/docker:27-cli` | Internal only | Read-only Docker Engine runtime audit streamer (exec & container lifecycle events -> Loki) |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.karthikeyan-home-lab.com:8443](https://grafana.karthikeyan-home-lab.com:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
-| **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications |
+| **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications (topic: grafana-alerts) |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
 | **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://ntfy.karthikeyan-home-lab.com](https://ntfy.karthikeyan-home-lab.com) | Self-hosted authenticated push notification server reachable over WireGuard |
 | **prometheus** | `prom/prometheus` | [https://prometheus.karthikeyan-home-lab.com:8443](https://prometheus.karthikeyan-home-lab.com:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
@@ -231,6 +232,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **authelia** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **docker-event-watcher** | `65534:65534` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana-ntfy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
@@ -265,6 +267,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
 | **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
+| **docker-event-watcher** | `tmpfs` | `RAM` | `/tmp:rw,noexec,nosuid,nodev,size=16m` | `rw` (Ephemeral) |
 | **grafana** | `bind` | `/Volume1/DockerAppsData/grafana` | `/var/lib/grafana` | `rw` (Read-Write) |
 | **grafana** | `bind` | `./dashboards` | `/var/lib/grafana/dashboards` | `ro` (Read-Only) |
 | **grafana** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
