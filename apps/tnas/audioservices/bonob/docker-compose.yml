@@ -57,13 +57,16 @@ services:
     environment:
       - TZ=Europe/Stockholm
       # Public HTTPS URL signed by Let's Encrypt; routed via NPM (:8443) to bonob:4534
-      - BNB_URL=https://karthikeyan-home-lab.com
+      - BNB_URL=https://bonob.karthikeyan-home-lab.com:8443
       - BNB_PORT=4534
       # Display name shown in the Sonos app under "Your Services"
       - BNB_SONOS_SERVICE_NAME=Navidrome
       # Enable local LAN Sonos discovery (avoids exposing port 443 to the internet)
       - BNB_SONOS_ENABLE_S1=true
-      - BNB_SONOS_DEVICE_DISCOVERY=true
+      # Disabled because Sonos speakers sit behind a double-NAT Wi-Fi mesh
+      # (192.168.86.0/24) unreachable from TNAS (192.168.1.110); speakers connect
+      # outbound to BNB_URL instead.
+      - BNB_SONOS_DEVICE_DISCOVERY=false
       # SSDP multicast cannot cross Docker bridge networks, so Bonob uses a single
       # seed speaker IP (`BNB_SONOS_SEED_HOST`) to query `/status/topology`.
       # In a bonded stereo pair, either speaker's IP works—it returns the entire
