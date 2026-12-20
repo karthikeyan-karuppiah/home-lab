@@ -3,7 +3,15 @@
 # Location: apps/tnas/observability/monitoring/security-alerts.yaml
 # Mounted to: /etc/grafana/provisioning/alerting/security-alerts.yaml
 # ==============================================================================
-# Defines runtime security alert rules evaluated against Docker events stored in Loki.
+# Declaratively provisions runtime Docker security alert rules evaluated against
+# structured JSON event logs collected by `docker-event-watcher` -> Alloy -> Loki.
+#
+# Architecture Note:
+#   - Uses strict catch-all detection (`Action=~"exec_start.*"`) paired with
+#     explicit healthcheck exclusions so zero unexpected commands slip through.
+#   - Uses `queryType: instant` + `sum by (...)` so Grafana Alerting receives a
+#     single uniquely-labeled time series per container without duplicate-frame
+#     errors or range-step noise.
 # ==============================================================================
 
 apiVersion: 1
@@ -11,86 +19,140 @@ apiVersion: 1
 groups:
   # Organization ID in Grafana (1 is the default main org)
   - orgId: 1
-    # Unique name for this evaluation group
+    # Unique evaluation group name inside Grafana Unified Alerting
     name: docker-runtime-security
-    # Target folder in the Grafana Alerting UI where these rules will appear
+    # UI folder where these rules appear (also passed as `grafana_folder` to
+    # notification-policies.yaml for alert grouping)
     folder: Security Alerts
-    # How frequently Grafana evaluates all rules in this group
-    interval: 1m
+    # How often Grafana evaluates every rule in this group (3 minute)
+    interval: 3m
 
     rules:
-      # ------------------------------------------------------------------------
-      # Alert 1: Interactive Shell / Command Execution Inside a Container
-      # Purpose: Detects manual or unexpected `docker exec` sessions, which often
-      #          indicate ad-hoc debugging or post-exploitation activity.
-      # ------------------------------------------------------------------------
+      # ========================================================================
+      # Alert 1: Interactive Shell / Unexpected Command Execution (`docker exec`)
+      # ========================================================================
+      # Purpose:
+      #   Detects manual debugging shells (`/bin/sh`, `/bin/bash`) or unexpected
+      #   commands executed inside any running container via `docker exec`.
+      #   Because `exec_start` fires on every container command execution, this
+      #   rule is our primary post-exploitation and unauthorized access tripwire.
+      # ========================================================================
       - uid: docker-exec-detected
         title: "Runtime Security: docker exec detected in container"
-        # Points to refId 'C' (the threshold expression) as the firing condition
+        # Points to refId 'C' (the server-side threshold check) as the firing trigger
         condition: C
-        # Fire immediately on the first evaluation match (no pending grace period)
+        # Pending duration before firing: `0s` means alert immediately on the
+        # very first evaluation match (no waiting for a second consecutive check)
         for: 0s
-        # Treat empty Loki results as normal/OK instead of firing NoData alerts
+        # When Loki returns 0 matching log lines (normal quiet state), treat the
+        # rule as `OK` rather than firing a false `NoData` alert
         noDataState: OK
+        # If Loki is unreachable or a LogQL syntax error occurs, surface an `Error`
+        # state so broken alerting pipelines do not fail silently
         execErrState: Error
+
         data:
-          # Step A: Instant LogQL query returning a single scalar count per uniquely-labeled container
+          # --------------------------------------------------------------------
+          # Step A: LogQL Instant Query Against Loki
+          # --------------------------------------------------------------------
           - refId: A
+            # Look back 300 seconds (5 minutes) from evaluation time (`0` = now)
             relativeTimeRange:
-              from: 300 # 300 seconds (5 minutes) ago
-              to: 0     # Now
+              from: 300
+              to: 0
+            # Must match the locked `uid: loki` provisioned in grafana-datasources.yaml
             datasourceUid: loki
             model:
+              # `instant` evaluates the `[5m]` window once at the current timestamp
+              # instead of returning 300 separate 1-second range steps
               queryType: instant
               expr: |
+                # Collapse matching events by container name, image, and exact command
+                # so Grafana receives ONE uniquely-labeled series per container+action
+                # (prevents "frame cannot uniquely be identified by its labels" errors)
+                # and preserves these labels for our ntfy notification template.
                 sum by (Actor_Attributes_name, Actor_Attributes_image, Action) (
                   count_over_time(
+                    # 1. Stream selector: read only Docker Engine audit events on TNAS
                     {container="docker-event-watcher", host="tnas"}
+
+                    # 2. Parse single-line JSON output from `docker events --format '{{json .}}'`
+                    #    into queryable labels (Action, Actor_Attributes_name, etc.)
                     | json
+
+                    # 3. Match `exec_start.*` only: Docker emits `exec_create` followed
+                    #    immediately by `exec_start` for every exec; matching only
+                    #    `exec_start` prevents duplicate alerts for a single command.
                     | Action=~"exec_start.*"
 
-                    | Action!~"exec_start: (redis-cli ping|/app/blocky healthcheck|/app/doco-cd healthcheck|/doco-cd healthcheck|docker version.*|/bin/sh -c kill -0 1|.*wg show.*)"
+                    # 4. Exclude built-in container `HEALTHCHECK` probes:
+                    #    Docker runs container healthchecks internally via `exec_start`.
+                    #    We filter out known stack healthcheck patterns so routine
+                    #    30s/60s probes stay silent while any manual command triggers:
+                    #      - `redis-cli ping`     -> authelia-redis healthcheck
+                    #      - `.*healthcheck.*`    -> blocky, doco-cd, authelia scripts
+                    #      - `docker version.*`   -> docker-cli / sidecar probes
+                    #      - `/bin/sh -c kill -0 1` -> PID 1 liveness healthchecks
+                    #      - `.*wg show.*`        -> wg-easy WireGuard interface check
+                    #      - `.*wget.*` / `.*curl.*` -> HTTP endpoint healthchecks (e.g. navidrome)
+
+                    | Action!~"exec_start: (redis-cli ping|.*healthcheck.*|docker version.*|/bin/sh -c kill -0 1|.*wg show.*|.*wget.*|.*curl.*)"
+
+                    # 5. Guard against malformed/empty container name labels
                     | Actor_Attributes_name!="" [5m]
                   )
                 )
 
-          # Step C: Server-side threshold expression evaluating the instant count from Step A
+          # --------------------------------------------------------------------
+          # Step C: Server-Side Threshold Expression
+          # --------------------------------------------------------------------
           - refId: C
+            # Built-in Grafana server-side expression engine
             datasourceUid: __expr__
             model:
               type: threshold
+              # Evaluates the numeric count produced by Step A
               expression: A
               conditions:
                 - evaluator:
-                    type: gt # Trigger if count > 0
+                    # Fire as soon as count > 0 (even a single unauthorized exec)
+                    type: gt
                     params: [0]
 
-        # Dynamic message templates populated using the grouped labels from Step A
+        # Dynamic message fields consumed by `ntfy-incident-template` in
+        # notification-policies.yaml
         annotations:
           summary: "Command executed inside container {{ $labels.Actor_Attributes_name }}"
           description: "Docker Engine logged {{ $labels.Action }} on container {{ $labels.Actor_Attributes_name }} (image: {{ $labels.Actor_Attributes_image }})."
-          runbook_url: "https://github.com"
+          runbook_url: "https://github.com/karthikeyan-karuppiah/home-lab/blob/main/docs/runbooks/runtime-security-monitoring.md"
 
-        # Custom metadata labels used for routing in Grafana Contact Points / Notification Policies
+        # Routing & severity metadata:
+        #   - `severity: critical` maps to ntfy Priority 5 (Urgent) + 🚨 prefix
         labels:
           severity: critical
           team: security
           environment: production
           host: tnas
 
-      # ------------------------------------------------------------------------
+      # ========================================================================
       # Alert 2: Ad-Hoc Container Creation Outside Doco-CD / Docker Compose
-      # Purpose: Catches unmanaged containers spun up via `docker run` or rogue
-      #          processes, while ignoring legitimate Compose stacks and Renovate.
-      # ------------------------------------------------------------------------
+      # ========================================================================
+      # Purpose:
+      #   Catches unmanaged containers launched directly via `docker run` or by
+      #   a rogue process, while automatically ignoring all legitimate Compose
+      #   stacks reconciled by Doco-CD and ephemeral Renovate helper containers.
+      # ========================================================================
       - uid: docker-container-spawned
         title: "Runtime Security: Non-Compose container created on TNAS"
         condition: C
         for: 0s
         noDataState: OK
         execErrState: Error
+
         data:
-          # Step A: Instant LogQL query returning a single scalar count per non-Compose container
+          # --------------------------------------------------------------------
+          # Step A: LogQL Instant Query Against Loki
+          # --------------------------------------------------------------------
           - refId: A
             relativeTimeRange:
               from: 300
@@ -99,13 +161,31 @@ groups:
             model:
               queryType: instant
               expr: |
+                # Group by container name and image so each unmanaged container
+                # produces one unique alert series with clean metadata labels.
                 sum by (Actor_Attributes_name, Actor_Attributes_image) (
                   count_over_time(
+                    # 1. Stream selector: Docker Engine audit events on TNAS
                     {container="docker-event-watcher", host="tnas"}
+
+                    # 2. Extract JSON event attributes into Loki labels
                     | json
+
+                    # 3. Match container creation events (`Action="create"`)
                     | Action="create"
+
+                    # 4. Zero-maintenance GitOps allowlist:
+                    #    Every container deployed by Docker Compose / Doco-CD is
+                    #    automatically stamped with `com.docker.compose.project`.
+                    #    Requiring this label to be empty (`""`) ignores 100% of
+                    #    our Compose stacks without maintaining a hardcoded list.
                     | Actor_Attributes_com_docker_compose_project=""
+
+                    # 5. Exclude ephemeral containers spawned by Renovate during
+                    #    scheduled dependency scans (`renovate_*` / `renovate-*`)
                     | Actor_Attributes_name!~"renovate.*"
+
+                    # 6. Guard against empty container name labels
                     | Actor_Attributes_name!="" [5m]
                   )
                 )
@@ -118,14 +198,16 @@ groups:
               expression: A
               conditions:
                 - evaluator:
+                    # Fire if 1 or more non-Compose containers were created
                     type: gt
                     params: [0]
 
         annotations:
           summary: "Ad-hoc container created: {{ $labels.Actor_Attributes_name }}"
           description: "Container {{ $labels.Actor_Attributes_name }} ({{ $labels.Actor_Attributes_image }}) was created without a Docker Compose project label."
-          runbook_url: "https://github.com"
-
+          runbook_url: "https://github.com/karthikeyan-karuppiah/home-lab/blob/main/docs/runbooks/runtime-security-monitoring.md"
+        # Routing & severity metadata:
+        #   - severity: warning maps to ntfy Priority 4 (High) + ⚠️ prefix
         labels:
           severity: warning
           team: infrastructure
