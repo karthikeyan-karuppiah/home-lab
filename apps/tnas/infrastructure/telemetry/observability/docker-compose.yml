@@ -144,6 +144,8 @@ services:
         target: /etc/grafana/provisioning/alerting/notification-policies.yaml
       - source: grafana_contact_points
         target: /etc/grafana/provisioning/alerting/contact-points.yaml
+      - source: grafana_synthetic_alerts
+        target: /etc/grafana/provisioning/alerting/synthetic-alerts.yaml
 
     volumes:
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
@@ -297,6 +299,8 @@ configs:
     file: ./monitoring/notification-policies.yaml
   grafana_contact_points:
     file: ./monitoring/contact-points.yaml
+  grafana_synthetic_alerts:
+    file: ./blackbox-exporter/synthetic-alerts.yaml
 secrets:
   grafana_admin_password:
     file: ./docker-compose.enc.env

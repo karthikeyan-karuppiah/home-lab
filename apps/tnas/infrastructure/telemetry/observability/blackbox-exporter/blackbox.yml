@@ -1,0 +1,45 @@
+# ==============================================================================
+# Prometheus Blackbox Exporter Probe Modules (ADR-011)
+# Location: apps/tnas/observability/monitoring/blackbox.yml
+# Mounted to: /etc/blackbox_exporter/config.yml
+# ==============================================================================
+# Defines the synthetic test protocols used by Blackbox Exporter when Prometheus
+# scrapes `/probe?module=<name>&target=<endpoint>`.
+# ==============================================================================
+
+modules:
+  # ----------------------------------------------------------------------------
+  # Module 1: Internal HTTP 200 Health Probe (`http_2xx`)
+  # ----------------------------------------------------------------------------
+  # Sends an HTTP GET request to internal Docker service endpoints (over the
+  # `proxy` network) and succeeds only if the service returns HTTP 200 within 5s.
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+      # Require exact HTTP 200 OK (catches 502 Bad Gateway, 500 errors, or
+      # unexpected 302 login redirects)
+      valid_status_codes: [200]
+      method: GET
+      # Do not follow redirects so misconfigured Authelia/NPM loops fail immediately
+      follow_redirects: false
+      preferred_ip_protocol: "ip4"
+
+  # ----------------------------------------------------------------------------
+  # Module 2: Local Blocky DNS Resolution Probe (`dns_local_homelab`)
+  # ----------------------------------------------------------------------------
+  # Sends a real DNS `A` query to Blocky (192.168.1.110:53) and verifies both
+  # that Blocky answers without error (`NOERROR`) AND that the resolved IP
+  # matches our TerraMaster NAS (`192.168.1.110`).
+  dns_local_homelab:
+    prober: dns
+    timeout: 5s
+    dns:
+      query_name: "karthikeyan-home-lab.com"
+      query_type: "A"
+      valid_rcodes:
+        - NOERROR
+      validate_answer_rrs:
+        fail_if_not_matches_regexp:
+          - ".*192\\.168\\.1\\.110.*"

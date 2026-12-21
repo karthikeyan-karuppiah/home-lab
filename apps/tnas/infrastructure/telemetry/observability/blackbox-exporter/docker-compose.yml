@@ -1,0 +1,85 @@
+# ==============================================================================
+# Prometheus Blackbox Exporter — Continuous Synthetic Endpoint & DNS Prober
+# Location: apps/tnas/observability/blackbox-exporter/docker-compose.yml
+# ==============================================================================
+# Probes internal HTTP endpoints (Authelia, Navidrome, Grafana, Loki, ntfy,
+# Blocky, Alloy) and Blocky DNS resolution (192.168.1.110:53) every 15s.
+# Managed independently by Doco-CD so probe updates never restart Prometheus/Grafana.
+# ==============================================================================
+
+services:
+  blackbox-exporter:
+    # Pinned by SHA-256 digest (tracked automatically by Renovate)
+    image: prom/blackbox-exporter:latest@sha256:a4b19cef2800d1ab47dd77f7feb9cd9295d45419b0354339f45c912358b5286e
+    container_name: blackbox-exporter
+    restart: unless-stopped
+
+    # Run as unprivileged nobody/nogroup (HTTP + DNS probes need no elevated caps;
+    # ICMP ping is disabled, so CAP_NET_RAW is intentionally omitted)
+    user: "65534:65534"
+
+    # CL-0007: Lock container root filesystem against runtime modifications
+    read_only: true
+
+    # CL-0003: Prevent privilege escalation via setuid/setgid binaries
+    security_opt:
+      - no-new-privileges:true
+
+    # CL-0006: Drop all Linux kernel capabilities
+    cap_drop:
+      - ALL
+
+    # Ephemeral RAM scratch space when root filesystem is read-only
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+
+    # Attached to `proxy` so Prometheus can scrape `:9115` and Blackbox Exporter
+    # can reach all internal services (Authelia, Navidrome, Loki, ntfy, Alloy)
+    networks:
+      - proxy
+
+    # Mount probe module definitions read-only via Docker Compose configs
+    configs:
+      - source: blackbox_config
+        target: /etc/blackbox_exporter/config.yml
+
+    # `--config.enable-auto-reload` reloads `blackbox.yml` automatically every 30s
+    # whenever Doco-CD updates the mounted file
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+      - "--config.enable-auto-reload"
+
+    deploy:
+      resources:
+        limits:
+          # CL-0026: Lightweight Go binary ceiling
+          cpus: '0.15'
+          memory: 64M
+
+    # Covered by `.*wget.*` healthcheck exclusion in security-alerts.yaml
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    # Metadata parsed by sync-docs.yml to auto-generate README Service Catalog
+    labels:
+      docs.group: "Observability & Telemetry Plane"
+      docs.summary: "Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts"
+      docs.url: "Internal only"
+      docs.name: "Blackbox Exporter"
+      docs.internal_ports: "9115/tcp"
+      docs.port.9115: "Layer 7 (HTTP) | Internal Synthetic Probe Endpoint"
+
+# ------------------------------------------------------------------------------
+# Configs & External Networks
+# ------------------------------------------------------------------------------
+configs:
+  blackbox_config:
+    file: ./blackbox.yml
+
+networks:
+  proxy:
+    external: true

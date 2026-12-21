@@ -1,0 +1,166 @@
+# ==============================================================================
+# Grafana Unified Alerting — Synthetic Probes & Security Stream Heartbeat (ADR-011)
+# Location: apps/tnas/observability/monitoring/synthetic-alerts.yaml
+# Mounted to: /etc/grafana/provisioning/alerting/synthetic-alerts.yaml
+# ==============================================================================
+# Provisions two continuous availability rules routed to `grafana-ntfy`:
+#   1. `synthetic-probe-down`:        Alerts if any HTTP service endpoint or
+#                                     Blocky DNS check fails for > 1 minute.
+#   2. `docker-event-watcher-silent`: Dead-man's-switch alert if our non-HTTP
+#                                     Docker runtime audit stream stops logging
+#                                     into Loki for > 10 minutes.
+# ==============================================================================
+
+apiVersion: 1
+
+groups:
+  # Organization ID in Grafana (1 is the default main org)
+  - orgId: 1
+    # Unique evaluation group name inside Grafana Unified Alerting
+    name: synthetic-health-probes
+    # UI folder where these rules appear (also passed as `grafana_folder` to
+    # notification-policies.yaml for alert grouping)
+    folder: Infrastructure Health
+    # How frequently Grafana evaluates every rule in this group (1 minute)
+    interval: 1m
+
+    rules:
+      # ========================================================================
+      # Alert 1: Internal HTTP Service or Blocky DNS Probe Failure
+      # ========================================================================
+      # Purpose:
+      #   Monitors `probe_success` metrics exported every 15s by Blackbox Exporter
+      #   across all core HTTP APIs (Authelia, Navidrome, Grafana, Loki, ntfy,
+      #   Blocky, Alloy) and Blocky DNS resolution (192.168.1.110:53).
+      # ========================================================================
+      - uid: synthetic-probe-down
+        title: "Service Health: Synthetic HTTP or DNS probe failed"
+        # Points to refId 'C' (the threshold expression) as the firing condition
+        condition: C
+        # Grace window before firing: `1m` requires 2 consecutive failed evaluations
+        # (~60–120s of downtime). This absorbs routine ~5–15s container restarts
+        # when Renovate + Doco-CD updates an image, preventing false alarms.
+        for: 1m
+        # If Prometheus stops returning `probe_success` series completely (e.g.,
+        # `blackbox-exporter` itself crashed or lost its `proxy` network), fire an
+        # alert rather than silently showing `OK`.
+        noDataState: Alerting
+        # Surface query/datasource errors immediately if Prometheus is unreachable
+        execErrState: Error
+
+        data:
+          # --------------------------------------------------------------------
+          # Step A: Instant PromQL Query Against Prometheus
+          # --------------------------------------------------------------------
+          - refId: A
+            # Look back 300 seconds (5 minutes) from evaluation time (`0` = now)
+            relativeTimeRange:
+              from: 300
+              to: 0
+            # Must match the locked `uid: prometheus` provisioned in grafana-datasources.yaml
+            datasourceUid: prometheus
+            model:
+              # `instant` evaluates the latest sample at current time rather than
+              # returning 300 individual 1-second range steps
+              queryType: instant
+              # `probe_success` is 1 when healthy and 0 when the HTTP/DNS check fails.
+              # Filtering `== 0` returns ONLY failing targets, preserving their
+              # `instance` (target URL) and `job` (`blackbox-http` / `blackbox-dns`)
+              # labels for our `ntfy-incident-template` notification card.
+              expr: probe_success{job=~"blackbox-http|blackbox-dns"} == 0
+
+          # --------------------------------------------------------------------
+          # Step C: Server-Side Threshold Expression
+          # --------------------------------------------------------------------
+          - refId: C
+            # Built-in Grafana server-side expression engine
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              # Evaluates the `0` value returned by Step A for any failing target
+              expression: A
+              conditions:
+                - evaluator:
+                    # Fire whenever `probe_success` is strictly less than 1 (`0`)
+                    type: lt
+                    params: [1]
+
+        # Dynamic message fields rendered by `ntfy-incident-template` in
+        # notification-policies.yaml
+        annotations:
+          summary: "Endpoint unreachable: {{ $labels.instance }} ({{ $labels.job }})"
+          description: "Blackbox Exporter probe {{ $labels.job }} failed for target {{ $labels.instance }}. Check container health, proxy network attachment, or Blocky DNS."
+          runbook_url: "https://github.com"
+
+        # Routing & severity metadata:
+        #   - `severity: critical` maps to ntfy Priority 5 (Urgent) + 🚨 prefix
+        labels:
+          severity: critical
+          team: infrastructure
+          environment: production
+          host: tnas
+
+      # ========================================================================
+      # Alert 2: Runtime Security Audit Stream Dead-Man's Switch
+      # ========================================================================
+      # Purpose:
+      #   Because `docker-event-watcher` (ADR-010) is a CLI stream without an
+      #   HTTP port, Blackbox Exporter cannot probe it directly. Instead, this
+      #   rule verifies that routine container `HEALTHCHECK` events continue
+      #   flowing through `socket-proxy` -> `docker-event-watcher` -> `Alloy`
+      #   -> `Loki` every 30–60s so our security alerts cannot go blind silently.
+      # ========================================================================
+      - uid: docker-event-watcher-silent
+        title: "Security Pipeline: docker-event-watcher stream silent"
+        condition: C
+        # Wait 2 consecutive minutes before firing to avoid noise during Loki
+        # or Alloy container restarts
+        for: 2m
+        # Critical for a dead-man's switch: when Loki returns 0 matching streams
+        # (`NoData`), treat that absence itself as an `Alerting` condition!
+        noDataState: Alerting
+        execErrState: Error
+
+        data:
+          # --------------------------------------------------------------------
+          # Step A: Instant LogQL Heartbeat Query Against Loki
+          # --------------------------------------------------------------------
+          - refId: A
+            # Look back 600 seconds (10 minutes) from evaluation time
+            relativeTimeRange:
+              from: 600
+              to: 0
+            # Must match the locked `uid: loki` provisioned in grafana-datasources.yaml
+            datasourceUid: loki
+            model:
+              queryType: instant
+              # Counts all Docker Engine events ingested from `docker-event-watcher`
+              # over the past 10 minutes. Healthy containers emit `exec_start` /
+              # `exec_die` healthcheck events every 30–60s, so a healthy stream
+              # always produces dozens of events per 10-minute window.
+              expr: count_over_time({container="docker-event-watcher", host="tnas"}[10m])
+
+          # --------------------------------------------------------------------
+          # Step C: Server-Side Threshold Expression
+          # --------------------------------------------------------------------
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    # Fire if fewer than 1 event arrived in the last 10 minutes
+                    type: lt
+                    params: [1]
+
+        annotations:
+          summary: "Runtime security audit stream stopped on {{ $labels.host }}"
+          description: "Zero Docker Engine events were ingested from docker-event-watcher into Loki over the last 10 minutes. Check docker-event-watcher, socket-proxy (-allowfrom DNS), and Grafana Alloy."
+          runbook_url: "https://github.com"
+
+        labels:
+          severity: critical
+          team: security
+          environment: production
+          host: tnas
