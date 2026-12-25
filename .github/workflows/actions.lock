@@ -7,10 +7,14 @@ workflows:
         - 'actions/checkout@v4.4.0'
         - 'gitleaks/gitleaks-action@v2.3.9'
         - 'karthikeyan-karuppiah/devsecops-actions@v1.2.1'
+    '.github/workflows/policy-check.yaml':
+        - 'actions/checkout@v4.4.0'
     '.github/workflows/pr-lint.yml':
         - 'amannn/action-semantic-pull-request@v5'
     '.github/workflows/release.yaml':
         - 'googleapis/release-please-action@v4.4.1'
+    '.github/workflows/smoke-test.yaml':
+        - 'actions/checkout@v4.4.0'
     '.github/workflows/sync-docs.yml':
         - 'actions/checkout@v4.4.0'
         - 'peter-evans/create-pull-request@v7.0.11'
