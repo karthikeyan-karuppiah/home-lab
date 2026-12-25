@@ -1,108 +1,59 @@
 # ==============================================================================
-# Docker Compose Security & Architecture Policy
+# Unit Tests for Supply-Chain & Runtime Hardening Policy (`conftest verify`)
 # ==============================================================================
 # Purpose:
-#   Validates `docker-compose.yml` against home-lab/NAS security guardrails
-#   before deployment using Conftest (Open Policy Agent).
+#   Verifies the two rules in `policy/compose.rego` using OPA's built-in test
+#   runner (`conftest verify -p policy/`).
 #
-# Enforced Guardrails:
-#   1. Zero-Trust Ports: Restricts host port binding strictly to ingress/gateway
-#      containers (`wg-easy`, `blocky`, `nginx-proxy-manager`, `nginx`).
-#   2. Network Isolation: Keeps `redis` isolated on the `authelia-internal` network.
-#   3. Storage Paths: Enforces `/Volume1/` or relative `./` paths for bind mounts
-#      in both short and long Docker Compose volume formats (excluding
-#      `socket-proxy` and `wg-easy`).
-#   4. Supply-Chain Pinning: Requires every service `image:` to pin an immutable
-#      SHA-256 digest (`@sha256:<64-hex-chars>`).
-#   5. Least-Privilege Runtime: Forbids `privileged: true` across all containers.
+# How `with input as ...` works in Rego tests:
+#   OPA evaluates ALL `deny` rules in `package main` (from both `homelab.rego`
+#   and `compose.rego`) against the mock YAML/JSON structure passed via `with input`.
+#   Using `valid_image` in our mock services ensures the digest-pinning rule
+#   stays satisfied while we isolate and test each condition independently.
 # ==============================================================================
 
 package main
 
 import rego.v1
 
-# ------------------------------------------------------------------------------
-# 1. Zero-Trust Port Matrix
-# ------------------------------------------------------------------------------
-allowed_port_services := {"wg-easy", "blocky", "nginx-proxy-manager", "nginx"}
+# Reusable valid SHA-256 pinned image fixture so mock services in the privilege
+# tests do not accidentally fail the image-digest rule.
+valid_image := "ghcr.io/0xerr0r/blocky:v0.39.0@sha256:2cf3aef8dded3d5d834685641ed87858abdca5057d54e138a397a67897bfbdd2"
 
-deny contains msg if {
-	some name, service in input.services
-	count(service.ports) > 0
-	not name in allowed_port_services
-	msg := sprintf("Service '%s' exposes host ports, violating the zero-trust port matrix", [name])
+# ------------------------------------------------------------------------------
+# Test Suite 1: Immutable SHA-256 Image Digest Pinning
+# ------------------------------------------------------------------------------
+
+# PASS case: Image includes both a semantic version tag and a 64-char SHA-256 digest.
+test_allow_sha256_pinned_image if {
+	count(deny) == 0 with input as {"services": {
+		"authelia": {"image": valid_image},
+	}}
+}
+
+# FAIL case: Image specifies a version tag (`:4.39`) without an immutable `@sha256:` digest.
+test_deny_unpinned_tag_only_image if {
+	msgs := deny with input as {"services": {
+		"authelia": {"image": "authelia/authelia:4.39"},
+	}}
+	count(msgs) == 1
 }
 
 # ------------------------------------------------------------------------------
-# 2. Micro-segmentation (Supports both list and map `networks:` syntax)
+# Test Suite 2: Privileged Container Hardening
 # ------------------------------------------------------------------------------
-attached_networks(service) := {net |
-	is_array(service.networks)
-	some net in service.networks
+
+# PASS case: Service uses a pinned image and explicitly sets `privileged: false`.
+test_allow_non_privileged_service if {
+	count(deny) == 0 with input as {"services": {
+		"authelia": {"image": valid_image, "privileged": false},
+	}}
 }
 
-attached_networks(service) := {net |
-	is_object(service.networks)
-	some net, _ in service.networks
-}
-
-deny contains msg if {
-	some name, service in input.services
-	name == "redis"
-	some net in attached_networks(service)
-	net != "authelia-internal"
-	msg := sprintf("Redis is attached to '%s'; it must only use 'authelia-internal'", [net])
-}
-
-# ------------------------------------------------------------------------------
-# 3. NAS Storage Strategy (Short & Long Volume Syntax)
-# ------------------------------------------------------------------------------
-is_invalid_bind_mount(volume) if {
-	is_string(volume)
-	startswith(volume, "/")
-	not startswith(volume, "/Volume1/")
-}
-
-is_invalid_bind_mount(volume) if {
-	is_object(volume)
-	volume.type == "bind"
-	startswith(volume.source, "/")
-	not startswith(volume.source, "/Volume1/")
-}
-
-get_mount_path(volume) := volume if is_string(volume)
-get_mount_path(volume) := volume.source if is_object(volume)
-
-deny contains msg if {
-	some name, service in input.services
-	name != "socket-proxy"
-	name != "wg-easy"
-	some volume in service.volumes
-	is_invalid_bind_mount(volume)
-	mount_path := get_mount_path(volume)
-	msg := sprintf("Service '%s' mounts '%s', outside standard /Volume1/ storage", [name, mount_path])
-}
-
-# ------------------------------------------------------------------------------
-# 4. Supply-Chain Security: Immutable SHA-256 Image Digest Pinning
-# ------------------------------------------------------------------------------
-# Matches images ending with `@sha256:` followed by 64 lowercase hex characters.
-has_valid_digest(image) if {
-	regex.match(`@sha256:[a-f0-9]{64}$`, image)
-}
-
-deny contains msg if {
-	some name, service in input.services
-	service.image
-	not has_valid_digest(service.image)
-	msg := sprintf("Service '%s' uses unpinned image '%s'; pin an immutable @sha256 digest", [name, service.image])
-}
-
-# ------------------------------------------------------------------------------
-# 5. Container Hardening: Forbid Privileged Mode
-# ------------------------------------------------------------------------------
-deny contains msg if {
-	some name, service in input.services
-	service.privileged == true
-	msg := sprintf("Service '%s' sets 'privileged: true', violating container least-privilege", [name])
+# FAIL case: Service sets `privileged: true`, which must trigger exactly 1 violation.
+test_deny_privileged_service if {
+	msgs := deny with input as {"services": {
+		"wireguard": {"image": valid_image, "privileged": true},
+	}}
+	count(msgs) == 1
 }

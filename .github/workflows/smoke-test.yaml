@@ -172,6 +172,7 @@ jobs:
           # files (`external: true`) so `docker compose up` does not abort.
           docker network create proxy 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
+          docker network create socket-proxy 2>/dev/null || true
 
           # WHY (Stage 1 — Core Perimeter): Authelia, Redis, and Blocky start
           # first so authentication and DNS dependencies are live.
