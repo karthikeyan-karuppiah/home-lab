@@ -352,7 +352,6 @@ jobs:
           find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
             | cut -d= -f1 \
             | sort -u \
-
             | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
 
           # Ensure .env.ci exists even if zero .env templates were matched.
