@@ -406,7 +406,7 @@ jobs:
           # (e.g., reverse-proxy bridge networks) so `up -d` does not fail when
           # the nginx stack is not running in this smoke test.
           # Uncomment/adjust network names if your Compose files declare `external: true`:
-          # docker network create proxy 2>/dev/null || true
+          docker network create proxy 2>/dev/null || true
 
           # Start the Authelia stack (includes `authelia` and its `redis` service)
           # and the Blocky DNS stack in detached mode.
