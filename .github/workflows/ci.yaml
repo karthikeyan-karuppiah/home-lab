@@ -230,28 +230,49 @@ jobs:
           enforce-image-cves: 'false'
 
   # ===========================================================================
+  # Parallel Job 5: Policy-as-Code — Custom Architectural Guardrails (Conftest)
+  # ===========================================================================
+  policy-check:
+    name: Policy-as-Code (Conftest)
+    needs: verify-lockfile
+    permissions:
+      contents: read
+    uses: ./.github/workflows/policy-check.yaml
+
+  # ===========================================================================
+  # Parallel Job 6: Functional Validation — Compose Dry-Run & Smoke Tests
+  # ===========================================================================
+  # Purpose:
+  #   1. Static validation: Renders every Docker Compose manifest across all
+  #      app subdirectories (`docker compose config --quiet`) to catch syntax
+  #      errors, invalid YAML anchors, or unresolved variable interpolations.
+  #   2. Dynamic smoke test: Boots the core perimeter stack (Authelia + Redis
+  #      for identity/sessions, and Blocky for DNS) on the ephemeral runner and
+  #      verifies live HTTP health endpoints and DNS resolution.
+  smoke-test:
+    name: Compose Dry-Run & Smoke Tests
+    needs: verify-lockfile
+    permissions:
+      contents: read
+    uses: ./.github/workflows/smoke-test.yaml
+
+  # ===========================================================================
   # Gate 2: Final Aggregator — Single Status Check for Branch Protection
   # ===========================================================================
   ci-status:
     name: CI Gatekeeper
-    # Waits for the lockfile check and all 4 parallel jobs to finish
     needs:
       - verify-lockfile
       - validate-commits
       - lint-containers
       - secret-scan
       - trivy-scan
-    # Ensures this job evaluates results even if an upstream job fails or is skipped
+      - policy-check
+      - smoke-test
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
-
     steps:
-      # -----------------------------------------------------------------------
-      # Final Pipeline Verdict
-      # -----------------------------------------------------------------------
-      # Treats intentionally 'skipped' jobs (e.g., validate-commits on PRs) as
-      # passing, while failing immediately if any job errored or was cancelled.
       - name: Evaluate parallel job results
         run: |
           if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]] || \

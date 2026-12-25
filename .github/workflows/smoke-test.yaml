@@ -1,0 +1,242 @@
+name: Compose Dry-Run & Smoke Tests
+
+# =============================================================================
+# Reusable Workflow Trigger
+# =============================================================================
+# Called by ci.yaml after verify-lockfile passes.
+on:
+  workflow_call:
+
+# Least-privilege global permissions
+permissions: {}
+
+jobs:
+  # ===========================================================================
+  # Functional Validation — Compose Dry-Run & Smoke Tests
+  # ===========================================================================
+  # OVERVIEW:
+  #   GitHub Actions runs on a brand-new, blank Ubuntu server that does NOT
+  #   have your TerraMaster NAS folders (/Volume1) or your SOPS/age secret
+  #   decryption keys. This job prepares a safe "dress rehearsal" environment,
+  #   validates all Compose manifests statically, boots your core stacks in
+  #   dependency order, and verifies live health endpoints.
+  #
+  # LESSONS LEARNED & WHY EACH WORKAROUND EXISTS:
+  #   1. Multi-file Compose layout:
+  #      - Symptom: `no such service: redis`
+  #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
+  #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
+  #   2. Missing or unlabeled external Docker networks:
+  #      - Symptom: `network proxy was found but has incorrect label com.docker.compose.network`
+  #      - Why: Stacks that own networks (`nginx-proxy-manager` -> `proxy`) must
+  #        boot first so Docker Compose assigns the expected ownership labels,
+  #        while unbooted external networks (`monitoring`) are pre-created.
+  #      - Fix: Boot `nginx-proxy-manager` and `socket-proxy` in Stage 1.
+  #   3. Host port 53 conflict on Ubuntu:
+  #      - Symptom: `failed to bind host port 0.0.0.0:53: address already in use`
+  #      - Why: Ubuntu's built-in `systemd-resolved` stub listener holds port 53.
+  #      - Fix: Disable `DNSStubListener` and point `/etc/resolv.conf` to
+  #        upstream DNS (`1.1.1.1` / `8.8.8.8`) so Blocky can bind port 53.
+  #   4. Encrypted SOPS files in CI:
+  #      - Symptom: `cannot construct !!str ENC[AES... into bool`
+  #      - Why: Services cannot parse SOPS ciphertext without the age private key.
+  #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user and
+  #        replace `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
+  #   5. Container UID permissions & startup ordering:
+  #      - Why: Grafana (UID 472) and Prometheus (UID 65534) crash if mocked
+  #        host folders are root-only; dependent services need network owners
+  #        (`nginx-proxy-manager`, `socket-proxy`) booted first.
+  #      - Fix: `chmod 777` on mocked telemetry data folders, and boot stacks in
+  #        2 stages: (1) Network Owners & Core Perimeter -> (2) Observability.
+  smoke-test:
+    name: Compose Dry-Run & Smoke Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      # -----------------------------------------------------------------------
+      # 1. Source Code Lifecycle
+      # -----------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+
+      # -----------------------------------------------------------------------
+      # 2. Ephemeral Environment, Config Seeding & NAS Path Mocking
+      # -----------------------------------------------------------------------
+      - name: Prepare mocked NAS paths & CI environment
+        run: |
+          set -euo pipefail
+
+          # WHY: Production Compose files bind-mount `/Volume1/...` paths from
+          # your TerraMaster NAS. Creating them beforehand stops Docker from
+          # failing on missing config mounts or creating root-owned folders.
+          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
+          sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
+
+          # WHY: Grafana (UID 472) and Prometheus (UID 65534) run as non-root
+          # users inside their containers and crash with "permission denied"
+          # if their host data directories are owned by root.
+          sudo chmod -R 777 /Volume1/DockerAppsData/{grafana,prometheus,loki}
+
+          # WHY: `users_database.enc.yml` is encrypted with SOPS (`ENC[AES...]`).
+          # Without your private age key, Authelia tries to read ciphertext as
+          # YAML and crashes. Overwriting it on the runner with a dummy user
+          # lets Authelia pass startup validation safely.
+          cat <<'EOF' > apps/tnas/infrastructure/identity/authelia/config/users_database.enc.yml
+          users:
+            ci_admin:
+              disabled: false
+              displayname: "CI Admin"
+              password: "$argon2id$v=19$m=65536,t=3,p=4$BpLnfgDsc2WD8F2q$o/vzA4myCqZZ36bUGsDY//8mKUYNZZaR0t4MFFSs+iM"
+              email: ci@example.com
+              groups:
+                - admins
+          EOF
+
+          # WHY: Copies version-controlled config files into `/Volume1/...` so
+          # Compose manifests that mount from `/Volume1/DockerAppsData` find
+          # real configs instead of empty directories.
+          sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
+          sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true
+          sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
+          sudo cp apps/tnas/infrastructure/network/nginx/*.conf /Volume1/DockerAppsData/nginx-proxy/ 2>/dev/null || true
+          sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
+
+          # WHY: Extracts every secret variable name (`KEY=...`) from all `.env`
+          # templates and assigns a 36-character dummy value in `.env.ci`.
+          # 36 chars is required because Authelia rejects secrets shorter than
+          # 20 characters (JWT, session, and storage encryption keys).
+          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
+            | cut -d= -f1 \
+            | sort -u \
+            | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
+
+          # WHY: If a Compose file references `*.enc.env` via `env_file:`, Docker
+          # loads those values directly—injecting literal `ENC[AES256_GCM,...]`
+          # strings. Replacing `ENC[...]` with our dummy string on the runner
+          # prevents encrypted strings from breaking app config validation.
+          find apps -name "*.enc.env" -exec sh -c '
+            for f; do
+              sed -i -E "s/^([A-Z0-9_]+)=ENC\[.*/\1=ci_dummy_secret_value_for_testing_12345/" "$f"
+            done
+          ' sh {} +
+
+          # WHY: Guarantees `.env.ci` exists even if no `.env` files are matched.
+          touch .env.ci
+
+      # -----------------------------------------------------------------------
+      # 3. Static Configuration Compilation & Interpolation Validation
+      # -----------------------------------------------------------------------
+      - name: Validate Compose config rendering
+        run: |
+          set -euo pipefail
+
+          # WHY: Renders every Compose file across the repo without starting
+          # containers (`config --quiet`) to catch syntax errors, broken YAML
+          # anchors, or missing env vars across ALL apps.
+          find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | while IFS= read -r -d '' f; do
+            echo "Dry-running $f..."
+            docker compose \
+              --project-directory "$(dirname "$f")" \
+              -f "$f" \
+              --env-file "$PWD/.env.ci" \
+              config --quiet
+          done
+
+      # -----------------------------------------------------------------------
+      # 4. Critical-Path Runtime Smoke & Integration Checks
+      # -----------------------------------------------------------------------
+      - name: Boot infrastructure stacks & run smoke checks
+        env:
+          ENV_FILE: ${{ github.workspace }}/.env.ci
+          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
+          AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
+          BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
+          OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
+          MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
+        run: |
+          set -euo pipefail
+
+          # WHY: Ubuntu runners bind `127.0.0.53:53` via `systemd-resolved`,
+          # which blocks Blocky from binding host port `0.0.0.0:53`. Disabling
+          # the stub listener frees port 53 while keeping upstream DNS working.
+          sudo mkdir -p /etc/systemd/resolved.conf.d
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
+          sudo systemctl restart systemd-resolved
+          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+
+          # WHY: Pre-creates external networks NOT created by our booted stacks
+          # (`proxy` and `socket-proxy` are intentionally omitted here because
+          # Nginx Proxy Manager and Socket Proxy create and own those networks
+          # with proper Docker Compose labels).
+          docker network create monitoring 2>/dev/null || true
+
+          # WHY (Stage 1 — Network Owners & Core Perimeter): Nginx Proxy Manager
+          # and Socket Proxy boot first so Docker Compose creates the `proxy`
+          # and `socket-proxy` networks with expected labels before Authelia,
+          # Blocky, and Observability attach to them.
+          docker compose -f "$NGINX_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
+
+          # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
+          # services attach to the existing `proxy`, `socket-proxy`, and
+          # `monitoring` networks.
+          docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
+          if [ -f "$MONITORING_COMPOSE" ]; then
+            docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
+          fi
+
+          # WHY: Gives containers 15 seconds to complete database migrations,
+          # download Blocky DNS blocklists, and pass initial healthchecks.
+          sleep 15
+
+          # WHY: Prints running status, ports, and `(healthy)` states in CI logs.
+          docker ps -a
+
+          # Smoke Check 1: Authelia HTTP health & Redis connectivity
+          echo "Checking Authelia..."
+          docker exec authelia wget -qO- http://localhost:9091/api/health
+
+          # Smoke Check 2: Blocky DNS resolution on port 53
+          echo "Checking Blocky DNS..."
+          dig @127.0.0.1 -p 53 example.com +short
+
+          # Smoke Check 3: Prometheus readiness endpoint
+          echo "Checking Prometheus..."
+          docker exec prometheus wget -qO- http://localhost:9090/-/ready
+
+          # Smoke Check 4: Grafana HTTP API health
+          echo "Checking Grafana..."
+          docker exec grafana wget -qO- http://localhost:3000/api/health
+
+          # Smoke Check 5: Nginx Proxy Manager Config & Process Check
+          echo "Checking Nginx Proxy Manager..."
+          docker exec nginx-proxy-manager nginx -t
+
+      # -----------------------------------------------------------------------
+      # 5. Failure Diagnostics
+      # -----------------------------------------------------------------------
+      - name: Dump container logs on failure
+        if: failure()
+        env:
+          ENV_FILE: ${{ github.workspace }}/.env.ci
+          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
+          AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
+          BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
+          OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
+          MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
+        run: |
+          for stack in "$NGINX_COMPOSE" "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE"; do
+            if [ -f "$stack" ]; then
+              echo "=== Logs for $stack ==="
+              docker compose -f "$stack" --env-file "$ENV_FILE" logs --tail=50 || true
+            fi
+          done
