@@ -402,6 +402,13 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Free host port 53 on ubuntu-latest by disabling systemd-resolved's
+          # stub listener while preserving upstream DNS resolution for Docker.
+          sudo mkdir -p /etc/systemd/resolved.conf.d
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
+          sudo systemctl restart systemd-resolved
+          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+
           # Pre-create any external Docker networks referenced by the stacks
           # (e.g., reverse-proxy bridge networks) so `up -d` does not fail when
           # the nginx stack is not running in this smoke test.
