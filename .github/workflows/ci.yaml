@@ -230,28 +230,153 @@ jobs:
           enforce-image-cves: 'false'
 
   # ===========================================================================
+  # Parallel Job 5: Policy-as-Code — Custom Architectural Guardrails (Conftest)
+  # ===========================================================================
+  policy-check:
+    name: Policy-as-Code (Conftest)
+    # Ensures lockfile supply-chain verification passes before evaluating policies
+    needs: verify-lockfile
+    runs-on: ubuntu-latest
+    # Fast fail-safe timeout for static Rego policy evaluation
+    timeout-minutes: 5
+
+    # Read-only repository access to inspect Compose files and Rego policies
+    permissions:
+      contents: read
+
+    steps:
+      # -----------------------------------------------------------------------
+      # Source Code Lifecycle
+      # -----------------------------------------------------------------------
+      # Shallow checkout (default fetch-depth: 1) suffices for policy checks.
+      # 'persist-credentials: false' keeps the local .git token secure from scripts.
+      - name: Checkout repository
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+
+      # -----------------------------------------------------------------------
+      # Policy Engine Provisioning (OPA / Conftest)
+      # -----------------------------------------------------------------------
+      # Downloads and installs a pinned release of Conftest to evaluate Rego
+      # rules in policy/ against Docker Compose configurations.
+      - name: Install Conftest
+        run: |
+          set -euo pipefail
+          CONFTEST_VERSION="0.56.0"
+          curl -sL "https://github.comv${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | tar xz
+          sudo mv conftest /usr/local/bin/
+
+      # -----------------------------------------------------------------------
+      # Architectural & ADR Policy Enforcement
+      # -----------------------------------------------------------------------
+      # Validates all Compose manifests under apps/ against custom project
+      # invariants (port matrix allowlist, Redis isolation, /Volume1/ mounts).
+      # Uses null-delimited xargs (-print0 / -0) to safely handle file paths.
+      - name: Verify Rego unit tests & evaluate Compose policies
+        run: |
+          set -euo pipefail
+          conftest verify -p policy/
+          find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | xargs -0 -r conftest test -p policy/
+
+  # ===========================================================================
+  # Parallel Job 6: Functional Validation — Compose Dry-Run & Smoke Tests
+  # ===========================================================================
+  smoke-test:
+    name: Compose Dry-Run & Smoke Tests
+    # Ensures lockfile supply-chain verification passes before booting containers
+    needs: verify-lockfile
+    runs-on: ubuntu-latest
+    # Generous timeout to accommodate container image pulls and startup waits
+    timeout-minutes: 10
+
+    # Read-only repository access to read Compose manifests and config templates
+    permissions:
+      contents: read
+
+    steps:
+      # -----------------------------------------------------------------------
+      # Source Code Lifecycle
+      # -----------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+
+      # -----------------------------------------------------------------------
+      # Ephemeral Environment & NAS Path Mocking
+      # -----------------------------------------------------------------------
+      # Replicates the TerraMaster NAS /Volume1/ directory structure on the
+      # ephemeral GitHub runner so volume bind-mounts do not fail on startup.
+      # Extracts variable keys from .env templates and assigns safe dummy
+      # values into .env.ci without needing production SOPS/age decryption keys.
+      - name: Prepare mocked NAS paths & CI environment
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,ntfy/cache,ntfy/data,navidrome/data}
+          sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
+          touch .env.ci
+          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null | cut -d= -f1 | sort -u | awk '{print $1"=ci_dummy_value_12345"}' > .env.ci || true
+
+      # -----------------------------------------------------------------------
+      # Configuration Compilation & Interpolation Validation
+      # -----------------------------------------------------------------------
+      # Runs 'docker compose config --quiet' against every Compose manifest
+      # using .env.ci to catch missing variables, invalid YAML anchors, or
+      # broken merge overrides prior to container instantiation.
+      - name: Validate Compose config rendering
+        run: |
+          set -euo pipefail
+          for f in $(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \)); do
+            echo "Dry-running $f..."
+            docker compose -f "$f" --env-file .env.ci config --quiet
+          done
+
+      # -----------------------------------------------------------------------
+      # Critical-Path Runtime Smoke & Integration Checks
+      # -----------------------------------------------------------------------
+      # Boots core identity, session-store, and DNS services in detached mode,
+      # waits for initialization, and verifies live health & resolution paths:
+      #   1. Authelia + Redis: confirms HTTP /api/health endpoint responds.
+      #   2. Blocky DNS: confirms port 53 answers live DNS queries via dig.
+      - name: Boot core perimeter & run smoke checks
+        run: |
+          set -euo pipefail
+          COMPOSE_FILE=$(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) | head -n 1)
+          docker compose -f "$COMPOSE_FILE" --env-file .env.ci up -d redis authelia blocky
+          sleep 10
+          docker compose -f "$COMPOSE_FILE" --env-file .env.ci ps
+          docker exec authelia wget -qO- http://localhost:9091/api/health
+          dig @127.0.0.1 -p 53 example.com +short
+
+      # -----------------------------------------------------------------------
+      # Failure Diagnostics
+      # -----------------------------------------------------------------------
+      # Runs exclusively if a preceding step fails, printing the last 50 log
+      # lines from started containers to simplify CI debugging.
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          COMPOSE_FILE=$(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) | head -n 1)
+          docker compose -f "$COMPOSE_FILE" --env-file .env.ci logs --tail=50
+
+  # ===========================================================================
   # Gate 2: Final Aggregator — Single Status Check for Branch Protection
   # ===========================================================================
   ci-status:
     name: CI Gatekeeper
-    # Waits for the lockfile check and all 4 parallel jobs to finish
     needs:
       - verify-lockfile
       - validate-commits
       - lint-containers
       - secret-scan
       - trivy-scan
-    # Ensures this job evaluates results even if an upstream job fails or is skipped
+      - policy-check
+      - smoke-test
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
-
     steps:
-      # -----------------------------------------------------------------------
-      # Final Pipeline Verdict
-      # -----------------------------------------------------------------------
-      # Treats intentionally 'skipped' jobs (e.g., validate-commits on PRs) as
-      # passing, while failing immediately if any job errored or was cancelled.
       - name: Evaluate parallel job results
         run: |
           if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]] || \
