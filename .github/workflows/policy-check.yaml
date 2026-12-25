@@ -1,0 +1,99 @@
+name: Policy-as-Code (Conftest)
+
+# =============================================================================
+# OVERVIEW: WHAT ARE OPA & CONFTEST?
+# =============================================================================
+#   - Open Policy Agent (OPA): A general-purpose policy engine that evaluates
+#     structured data (YAML, JSON, HCL, Dockerfiles) against declarative rules
+#     written in a query language called Rego (`policy/*.rego`).
+#   - Conftest: A CLI tool built on top of OPA specifically designed to test
+#     configuration files in CI/CD pipelines before anything is deployed.
+#
+# WHY THIS WORKFLOW EXISTS (STATIC GUARDRAILS VS. RUNTIME SMOKE TESTS):
+#   - `smoke-test.yaml` boots containers to verify runtime health, which is
+#     thorough but slower and only tests selected stacks.
+#   - `policy-check.yaml` runs in seconds across EVERY Compose manifest in
+#     `apps/`, enforcing your home-lab Architecture Decision Records (ADRs)
+#     and security standards statically—such as:
+#       * Host port allowlists (preventing accidental port collisions)
+#       * Volume mount paths (ensuring persistence stays under `/Volume1/`)
+#       * Service isolation & image pinning invariants
+#
+# HOW `conftest verify` vs. `conftest test` WORK:
+#   - `conftest verify`: Runs your Rego unit tests (`*_test.rego` in `policy/`)
+#     to prove your policy rules themselves behave as expected (no false
+#     positives or broken logic).
+#   - `conftest test`: Evaluates every `docker-compose*.yml` and `compose*.yml`
+#     file against your `deny` / `violation` rules. Any `deny` match exits
+#     non-zero and blocks the PR/merge.
+
+# =============================================================================
+# Reusable Workflow Trigger
+# =============================================================================
+# WHY: Invoked by `ci.yaml` via `workflow_call` right after `verify-lockfile`
+# passes. Keeping this in its own file keeps `ci.yaml` clean and modular.
+on:
+  workflow_call:
+
+# WHY: Zero-trust principle of least privilege—revoke all default token scopes
+# globally and grant only `contents: read` inside the job below.
+permissions: {}
+
+jobs:
+  # ===========================================================================
+  # Custom Architectural Guardrails (OPA / Conftest)
+  # ===========================================================================
+  policy-check:
+    name: Policy-as-Code (Conftest)
+    runs-on: ubuntu-latest
+    # WHY: Static Rego evaluation completes in seconds; a 5-minute ceiling
+    # prevents hung network downloads from stalling CI runners.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      # -----------------------------------------------------------------------
+      # 1. Source Code Lifecycle
+      # -----------------------------------------------------------------------
+      - name: Checkout repository
+        uses: actions/checkout@v4.4.0
+        with:
+          # WHY: Shallow clone (default fetch-depth: 1) is fast and sufficient
+          # for static config evaluation; `persist-credentials: false` avoids
+          # leaving GITHUB_TOKEN in local git config on the runner.
+          persist-credentials: false
+
+      # -----------------------------------------------------------------------
+      # 2. Policy Engine Provisioning (OPA / Conftest)
+      # -----------------------------------------------------------------------
+      # WHY: Downloads a pinned release binary of Conftest directly from GitHub
+      # Releases so policy evaluation is deterministic and reproducible across
+      # runs without relying on unpinned third-party setup actions.
+      - name: Install Conftest
+        run: |
+          set -euo pipefail
+          CONFTEST_VERSION="0.71.1"
+          ARCHIVE="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/${ARCHIVE}" -o "$ARCHIVE"
+          tar -xzf "$ARCHIVE" conftest
+          sudo mv conftest /usr/local/bin/
+          rm -f "$ARCHIVE"
+
+      # -----------------------------------------------------------------------
+      # 3. Architectural & ADR Policy Enforcement
+      # -----------------------------------------------------------------------
+      # WHY TWO COMMANDS:
+      #   1. `conftest verify -p policy/`
+      #      Executes all Rego unit tests (`*_test.rego`) first to ensure the
+      #      policy logic itself has no regressions.
+      #   2. `find ... -print0 | xargs -0 -r conftest test -p policy/`
+      #      Feeds every Compose manifest under `apps/` into Conftest using
+      #      NUL-delimited paths (`-print0` / `-0`) so filenames with spaces or
+      #      special characters never break argument parsing, and `-r` skips
+      #      execution cleanly if no matching files exist.
+      - name: Verify Rego unit tests & evaluate Compose policies
+        run: |
+          set -euo pipefail
+          conftest verify -p policy/
+          find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | xargs -0 -r conftest test -p policy/
