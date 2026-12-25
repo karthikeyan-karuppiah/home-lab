@@ -168,27 +168,25 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # WHY: Pre-creates external networks declared across your Compose
-          # files (`external: true`) so `docker compose up` does not abort.
-          docker network create proxy 2>/dev/null || true
+          # WHY: Pre-creates external networks NOT created by our booted stacks
+          # (`proxy` is intentionally omitted here because Nginx Proxy Manager
+          # creates and owns `proxy` with proper Docker Compose labels).
           docker network create monitoring 2>/dev/null || true
           docker network create socket-proxy 2>/dev/null || true
 
-          # WHY (Stage 1 — Core Perimeter): Authelia, Redis, and Blocky start
-          # first so authentication and DNS dependencies are live.
+          # WHY (Stage 1 — Network Owner & Core Perimeter): Nginx Proxy Manager
+          # boots first so Docker Compose creates the `proxy` network with the
+          # expected labels before Authelia, Blocky, and Observability attach.
+          docker compose -f "$NGINX_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
 
           # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
-          # services start second so monitoring endpoints exist before Nginx.
+          # services attach to the existing `proxy` and `monitoring` networks.
           docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
           if [ -f "$MONITORING_COMPOSE" ]; then
             docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
           fi
-
-          # WHY (Stage 3 — Edge Proxy): Nginx starts last because it resolves
-          # upstream container hostnames (`authelia`, `grafana`, etc.) at boot.
-          docker compose -f "$NGINX_COMPOSE" --env-file "$ENV_FILE" up -d
 
           # WHY: Gives containers 15 seconds to complete database migrations,
           # download Blocky DNS blocklists, and pass initial healthchecks.

@@ -21,9 +21,10 @@ test_allowed_gateway_ports_pass if {
 	count(deny) == 0 with input as {"services": {
 		"nginx-proxy-manager": {"ports": ["80:80", "443:443"]},
 		"wg-easy": {"ports": ["51820:51820/udp"]},
-		"internal-app": {"image": "whoami"},
+		"internal-app": {"image": valid_image},
 	}}
 }
+
 
 test_unauthorized_service_ports_fail if {
 	violations := deny with input as {"services": {
