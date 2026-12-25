@@ -263,9 +263,12 @@ jobs:
       - name: Install Conftest
         run: |
           set -euo pipefail
-          CONFTEST_VERSION="0.56.0"
-          curl -sL "https://github.comv${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" | tar xz
+          CONFTEST_VERSION="0.71.1"
+          ARCHIVE="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz" -o "$ARCHIVE"
+          tar -xzf "$ARCHIVE" conftest
           sudo mv conftest /usr/local/bin/
+          rm -f "$ARCHIVE"
 
       # -----------------------------------------------------------------------
       # Architectural & ADR Policy Enforcement
