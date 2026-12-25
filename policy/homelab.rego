@@ -85,6 +85,10 @@ is_invalid_bind_mount(volume) if {
 	not startswith(volume.source, "/Volume1/")
 }
 
+# Helper to extract the path string cleanly for both short and long syntax
+get_mount_path(volume) := volume if is_string(volume)
+get_mount_path(volume) := volume.source if is_object(volume)
+
 deny contains msg if {
 	some name, service in input.services
 
@@ -99,7 +103,7 @@ deny contains msg if {
 	is_invalid_bind_mount(volume)
 
 	# Extract the raw string (short) or `source` field (long) for a clean error message
-	mount_path := object.get(volume, "source", volume)
+	mount_path := get_mount_path(volume)
 
 	msg := sprintf("Service '%s' mounts '%s', outside standard /Volume1/ storage", [name, mount_path])
 }
