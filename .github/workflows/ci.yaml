@@ -287,15 +287,15 @@ jobs:
   # ===========================================================================
   # Purpose:
   #   1. Static validation: Renders every Docker Compose manifest across all
-  #      app subdirectories to catch syntax errors, invalid YAML anchors, or
-  #      unresolved variable interpolations.
+  #      app subdirectories (`docker compose config --quiet`) to catch syntax
+  #      errors, invalid YAML anchors, or unresolved variable interpolations.
   #   2. Dynamic smoke test: Boots the core perimeter stack (Authelia + Redis
   #      for identity/sessions, and Blocky for DNS) on the ephemeral runner and
-  #      verifies live health endpoints and DNS resolution.
+  #      verifies live HTTP health endpoints and DNS resolution.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
-    # Gate execution on lockfile/digest verification so we never boot unverified
-    # container images in CI.
+    # Gate execution on lockfile/digest verification so CI never pulls or boots
+    # unverified container images.
     needs: verify-lockfile
     runs-on: ubuntu-latest
     # 10-minute ceiling covers image pulls from GHCR/Docker Hub plus container
@@ -303,7 +303,7 @@ jobs:
     timeout-minutes: 10
 
     # Least-privilege token scope: read-only checkout is sufficient because all
-    # mutations occur on the ephemeral runner filesystem.
+    # mutations occur strictly on the ephemeral runner filesystem.
     permissions:
       contents: read
 
@@ -314,62 +314,77 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4.4.0
         with:
-          # Avoid persisting the GITHUB_TOKEN in git config on the runner.
+          # Avoid persisting the GITHUB_TOKEN in local git config on the runner.
           persist-credentials: false
 
       # -----------------------------------------------------------------------
       # 2. Ephemeral Environment, Config Seeding & NAS Path Mocking
       # -----------------------------------------------------------------------
-      # Why this is needed:
-      #   - Production Compose files bind-mount host paths under /Volume1/ on
-      #     the TerraMaster NAS. If those host directories do not exist on the
-      #     Ubuntu runner, Docker creates them owned by root or fails on missing
-      #     config files.
-      #   - Production secrets are encrypted with SOPS/age (*.enc.env). Rather
-      #     than exposing age private keys to PR/CI runs, we extract variable
-      #     names and generate safe dummy values in .env.ci.
+      # Why this step exists:
+      #   - Production Compose manifests bind-mount host paths under /Volume1/
+      #     on the TerraMaster NAS. Pre-creating them prevents Docker from
+      #     failing or creating root-owned directories on missing mount targets.
+      #   - Production secrets (*.enc.env and users_database.enc.yml) are
+      #     encrypted with SOPS/age. Rather than exposing age private keys in
+      #     CI/PR runs, we substitute valid plaintext fixtures and dummy env
+      #     values so services pass startup schema & length checks.
       - name: Prepare mocked NAS paths & CI environment
         run: |
           set -euo pipefail
 
-          # Mirror the TerraMaster NAS directory tree expected by volume mounts.
-          # Includes blocky alongside authelia, monitoring, and app data paths.
+          # Mirror the TerraMaster NAS directory layout expected by volume mounts.
           sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,ntfy/cache,ntfy/data,navidrome/data}
           sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
 
-          # Seed version-controlled application configs into the mocked NAS paths
-          # in case Compose files mount from /Volume1/DockerAppsData rather than
-          # relative ./config paths. Use `|| true` so missing optional files do
-          # not abort setup.
+          # Replace SOPS-encrypted users_database.enc.yml on the ephemeral runner
+          # with a valid plaintext Authelia user database. Without this, Authelia
+          # attempts to parse SOPS ciphertext (`ENC[AES256_GCM,...]`) as YAML and
+          # exits with code 1 (`cannot construct !!str into bool`).
+          cat <<'EOF' > apps/tnas/infrastructure/identity/authelia/config/users_database.enc.yml
+          users:
+            ci_admin:
+              disabled: false
+              displayname: "CI Admin"
+              password: "$argon2id$v=19$m=65536,t=3,p=4$BpLnfgDsc2WD8F2q$o/vzA4myCqZZ36bUGsDY//8mKUYNZZaR0t4MFFSs+iM"
+              email: ci@example.com
+              groups:
+                - admins
+          EOF
+
+          # Seed version-controlled configs into the mocked /Volume1 paths in
+          # case any Compose file bind-mounts from /Volume1/DockerAppsData rather
+          # than relative `./` paths. Both `.enc.yml` and `.yml` filenames are
+          # populated to cover either mount target.
           sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
+          sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true
           sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
 
-          # Extract all uppercase ENV_VAR keys from *.env* files across apps/.
-          # Note: SOPS-encrypted dotenv files keep plaintext keys (`KEY=ENC[...]`),
-          # so grep reliably captures variable names without decrypting secrets.
-          # Values are padded to 36 chars because services like Authelia enforce
-          # minimum secret lengths (e.g., >=20 chars for JWT/session/storage keys).
+          # Extract all uppercase ENV_VAR keys from *.env* templates across apps/.
+          # SOPS-encrypted dotenv files preserve plaintext variable names
+          # (`KEY=ENC[...]`), allowing grep to extract keys without decryption.
+          # Values are padded to 36 chars so services like Authelia pass minimum
+          # secret length validation (e.g., >=20 chars for JWT/session/storage keys).
           find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
             | cut -d= -f1 \
             | sort -u \
             | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
 
-          # Ensure .env.ci exists even if zero .env templates were matched.
+          # Guarantee .env.ci exists even if no .env templates were matched.
           touch .env.ci
 
       # -----------------------------------------------------------------------
       # 3. Static Configuration Compilation & Interpolation Validation
       # -----------------------------------------------------------------------
-      # Validates every Compose manifest independently before starting any
-      # containers. Passing `--project-directory "$(dirname "$f")"` mirrors
+      # Dry-runs every Compose manifest independently prior to booting any
+      # containers. Passing `--project-directory "$(dirname "$f")"` matches
       # GitOps deployment behavior (e.g., doco-cd), ensuring relative `./`
-      # volume mounts and env_file references resolve from each app's folder.
+      # volume mounts and `env_file:` paths resolve from each app's folder.
       - name: Validate Compose config rendering
         run: |
           set -euo pipefail
 
-          # Use NUL-delimited output (`-print0` / `read -d ''`) to safely handle
-          # paths even if spaces or special characters are ever introduced.
+          # Use NUL-delimited output (`-print0` / `read -d ''`) so paths with
+          # spaces or special characters are handled safely.
           find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | while IFS= read -r -d '' f; do
             echo "Dry-running $f..."
             docker compose \
@@ -383,64 +398,59 @@ jobs:
       # 4. Critical-Path Runtime Smoke & Integration Checks
       # -----------------------------------------------------------------------
       # Why explicit Compose paths are required:
-      #   Services are organized into separate per-app Compose files rather
-      #   than a single root manifest. Using `find | head -n 1` previously
-      #   selected an unrelated stack (e.g., navidrome) lacking `redis`.
+      #   Each service stack lives in its own subdirectory manifest rather than
+      #   a single root Compose file, so we target Authelia and Blocky directly.
       #
-      # Checks performed:
-      #   1. Authelia + Redis: Verifies the identity provider boots, connects
-      #      to its Redis session backend, and passes `/api/health`.
-      #   2. Blocky DNS: Verifies the DNS proxy binds host port 53 and resolves
-      #      external queries (`example.com`).
+      # Host environment adaptations for GitHub-hosted Ubuntu runners:
+      #   1. Disable systemd-resolved's stub listener (`127.0.0.53:53`) so
+      #      Blocky can bind host port `0.0.0.0:53` without `address already in
+      #      use` errors, while pointing `/etc/resolv.conf` to upstream DNS.
+      #   2. Pre-create the external `proxy` Docker network so Authelia starts
+      #      without requiring the Nginx reverse-proxy stack to be running.
       - name: Boot core perimeter & run smoke checks
         env:
           # Absolute path prevents resolution issues when Docker Compose uses
-          # each manifest's parent directory as its working context.
+          # each manifest's parent directory as its project context.
           ENV_FILE: ${{ github.workspace }}/.env.ci
           AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
         run: |
           set -euo pipefail
 
-          # Free host port 53 on ubuntu-latest by disabling systemd-resolved's
-          # stub listener while preserving upstream DNS resolution for Docker.
+          # Free host port 53 on ubuntu-latest while keeping DNS resolution alive
+          # for container image pulls and upstream checks.
           sudo mkdir -p /etc/systemd/resolved.conf.d
           printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # Pre-create any external Docker networks referenced by the stacks
-          # (e.g., reverse-proxy bridge networks) so `up -d` does not fail when
-          # the nginx stack is not running in this smoke test.
-          # Uncomment/adjust network names if your Compose files declare `external: true`:
+          # Pre-create external Docker networks referenced by the target stacks.
           docker network create proxy 2>/dev/null || true
 
-          # Start the Authelia stack (includes `authelia` and its `redis` service)
-          # and the Blocky DNS stack in detached mode.
+          # Boot Authelia (including its `authelia-redis` dependency) and Blocky.
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
 
-          # Allow containers time to complete initialization, config parsing,
+          # Allow containers time to finish initialization, blocklist downloads,
           # and internal dependency handshakes (Authelia -> Redis).
           sleep 10
 
-          # Print running container states and healthcheck statuses for CI logs.
+          # Output container states and healthcheck statuses for CI visibility.
           docker ps -a
 
-          # Smoke Check 1: Query Authelia's internal health endpoint directly
-          # inside the container to verify HTTP server & Redis readiness.
+          # Smoke Check 1: Verify Authelia's internal HTTP health endpoint is
+          # responsive and connected to Redis.
           docker exec authelia wget -qO- http://localhost:9091/api/health
 
-          # Smoke Check 2: Query Blocky over UDP/TCP port 53 on localhost to
-          # confirm DNS listener binding and upstream resolution.
+          # Smoke Check 2: Verify Blocky answers live DNS queries on port 53.
           dig @127.0.0.1 -p 53 example.com +short
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics
       # -----------------------------------------------------------------------
-      # Runs exclusively when any prior step fails (`if: failure()`). Dumps the
-      # trailing 50 log lines from both target Compose stacks so startup panics,
-      # permission errors, or bad config keys are immediately visible in CI.
+      # Runs exclusively when a preceding step fails (`if: failure()`). Prints
+      # the trailing 50 log lines from both target Compose stacks so startup
+      # panics, permission issues, or invalid config keys are immediately clear.
       - name: Dump container logs on failure
         if: failure()
         env:
@@ -452,7 +462,6 @@ jobs:
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" logs --tail=50 || true
 
           echo "=== Blocky Logs ==="
-          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" logs --tail=50 || true
 
 
   # ===========================================================================
