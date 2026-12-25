@@ -285,83 +285,169 @@ jobs:
   # ===========================================================================
   # Parallel Job 6: Functional Validation — Compose Dry-Run & Smoke Tests
   # ===========================================================================
+  # Purpose:
+  #   1. Static validation: Renders every Docker Compose manifest across all
+  #      app subdirectories to catch syntax errors, invalid YAML anchors, or
+  #      unresolved variable interpolations.
+  #   2. Dynamic smoke test: Boots the core perimeter stack (Authelia + Redis
+  #      for identity/sessions, and Blocky for DNS) on the ephemeral runner and
+  #      verifies live health endpoints and DNS resolution.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
-    # Ensures lockfile supply-chain verification passes before booting containers
+    # Gate execution on lockfile/digest verification so we never boot unverified
+    # container images in CI.
     needs: verify-lockfile
     runs-on: ubuntu-latest
-    # Generous timeout to accommodate container image pulls and startup waits
+    # 10-minute ceiling covers image pulls from GHCR/Docker Hub plus container
+    # startup stabilization windows.
     timeout-minutes: 10
 
-    # Read-only repository access to read Compose manifests and config templates
+    # Least-privilege token scope: read-only checkout is sufficient because all
+    # mutations occur on the ephemeral runner filesystem.
     permissions:
       contents: read
 
     steps:
       # -----------------------------------------------------------------------
-      # Source Code Lifecycle
+      # 1. Source Code Lifecycle
       # -----------------------------------------------------------------------
       - name: Checkout repository
         uses: actions/checkout@v4.4.0
         with:
+          # Avoid persisting the GITHUB_TOKEN in git config on the runner.
           persist-credentials: false
 
       # -----------------------------------------------------------------------
-      # Ephemeral Environment & NAS Path Mocking
+      # 2. Ephemeral Environment, Config Seeding & NAS Path Mocking
       # -----------------------------------------------------------------------
-      # Replicates the TerraMaster NAS /Volume1/ directory structure on the
-      # ephemeral GitHub runner so volume bind-mounts do not fail on startup.
-      # Extracts variable keys from .env templates and assigns safe dummy
-      # values into .env.ci without needing production SOPS/age decryption keys.
+      # Why this is needed:
+      #   - Production Compose files bind-mount host paths under /Volume1/ on
+      #     the TerraMaster NAS. If those host directories do not exist on the
+      #     Ubuntu runner, Docker creates them owned by root or fails on missing
+      #     config files.
+      #   - Production secrets are encrypted with SOPS/age (*.enc.env). Rather
+      #     than exposing age private keys to PR/CI runs, we extract variable
+      #     names and generate safe dummy values in .env.ci.
       - name: Prepare mocked NAS paths & CI environment
         run: |
           set -euo pipefail
-          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,ntfy/cache,ntfy/data,navidrome/data}
+
+          # Mirror the TerraMaster NAS directory tree expected by volume mounts.
+          # Includes blocky alongside authelia, monitoring, and app data paths.
+          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,ntfy/cache,ntfy/data,navidrome/data}
           sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
+
+          # Seed version-controlled application configs into the mocked NAS paths
+          # in case Compose files mount from /Volume1/DockerAppsData rather than
+          # relative ./config paths. Use `|| true` so missing optional files do
+          # not abort setup.
+          sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
+          sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
+
+          # Extract all uppercase ENV_VAR keys from *.env* files across apps/.
+          # Note: SOPS-encrypted dotenv files keep plaintext keys (`KEY=ENC[...]`),
+          # so grep reliably captures variable names without decrypting secrets.
+          # Values are padded to 36 chars because services like Authelia enforce
+          # minimum secret lengths (e.g., >=20 chars for JWT/session/storage keys).
+          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
+            | cut -d= -f1 \
+            | sort -u \
+
+            | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
+
+          # Ensure .env.ci exists even if zero .env templates were matched.
           touch .env.ci
-          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null | cut -d= -f1 | sort -u | awk '{print $1"=ci_dummy_value_12345"}' > .env.ci || true
 
       # -----------------------------------------------------------------------
-      # Configuration Compilation & Interpolation Validation
+      # 3. Static Configuration Compilation & Interpolation Validation
       # -----------------------------------------------------------------------
-      # Runs 'docker compose config --quiet' against every Compose manifest
-      # using .env.ci to catch missing variables, invalid YAML anchors, or
-      # broken merge overrides prior to container instantiation.
+      # Validates every Compose manifest independently before starting any
+      # containers. Passing `--project-directory "$(dirname "$f")"` mirrors
+      # GitOps deployment behavior (e.g., doco-cd), ensuring relative `./`
+      # volume mounts and env_file references resolve from each app's folder.
       - name: Validate Compose config rendering
         run: |
           set -euo pipefail
-          for f in $(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \)); do
+
+          # Use NUL-delimited output (`-print0` / `read -d ''`) to safely handle
+          # paths even if spaces or special characters are ever introduced.
+          find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | while IFS= read -r -d '' f; do
             echo "Dry-running $f..."
-            docker compose -f "$f" --env-file .env.ci config --quiet
+            docker compose \
+              --project-directory "$(dirname "$f")" \
+              -f "$f" \
+              --env-file "$PWD/.env.ci" \
+              config --quiet
           done
 
       # -----------------------------------------------------------------------
-      # Critical-Path Runtime Smoke & Integration Checks
+      # 4. Critical-Path Runtime Smoke & Integration Checks
       # -----------------------------------------------------------------------
-      # Boots core identity, session-store, and DNS services in detached mode,
-      # waits for initialization, and verifies live health & resolution paths:
-      #   1. Authelia + Redis: confirms HTTP /api/health endpoint responds.
-      #   2. Blocky DNS: confirms port 53 answers live DNS queries via dig.
+      # Why explicit Compose paths are required:
+      #   Services are organized into separate per-app Compose files rather
+      #   than a single root manifest. Using `find | head -n 1` previously
+      #   selected an unrelated stack (e.g., navidrome) lacking `redis`.
+      #
+      # Checks performed:
+      #   1. Authelia + Redis: Verifies the identity provider boots, connects
+      #      to its Redis session backend, and passes `/api/health`.
+      #   2. Blocky DNS: Verifies the DNS proxy binds host port 53 and resolves
+      #      external queries (`example.com`).
       - name: Boot core perimeter & run smoke checks
+        env:
+          # Absolute path prevents resolution issues when Docker Compose uses
+          # each manifest's parent directory as its working context.
+          ENV_FILE: ${{ github.workspace }}/.env.ci
+          AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
+          BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
         run: |
           set -euo pipefail
-          COMPOSE_FILE=$(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) | head -n 1)
-          docker compose -f "$COMPOSE_FILE" --env-file .env.ci up -d redis authelia blocky
+
+          # Pre-create any external Docker networks referenced by the stacks
+          # (e.g., reverse-proxy bridge networks) so `up -d` does not fail when
+          # the nginx stack is not running in this smoke test.
+          # Uncomment/adjust network names if your Compose files declare `external: true`:
+          # docker network create proxy 2>/dev/null || true
+
+          # Start the Authelia stack (includes `authelia` and its `redis` service)
+          # and the Blocky DNS stack in detached mode.
+          docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
+
+          # Allow containers time to complete initialization, config parsing,
+          # and internal dependency handshakes (Authelia -> Redis).
           sleep 10
-          docker compose -f "$COMPOSE_FILE" --env-file .env.ci ps
+
+          # Print running container states and healthcheck statuses for CI logs.
+          docker ps -a
+
+          # Smoke Check 1: Query Authelia's internal health endpoint directly
+          # inside the container to verify HTTP server & Redis readiness.
           docker exec authelia wget -qO- http://localhost:9091/api/health
+
+          # Smoke Check 2: Query Blocky over UDP/TCP port 53 on localhost to
+          # confirm DNS listener binding and upstream resolution.
           dig @127.0.0.1 -p 53 example.com +short
 
       # -----------------------------------------------------------------------
-      # Failure Diagnostics
+      # 5. Failure Diagnostics
       # -----------------------------------------------------------------------
-      # Runs exclusively if a preceding step fails, printing the last 50 log
-      # lines from started containers to simplify CI debugging.
+      # Runs exclusively when any prior step fails (`if: failure()`). Dumps the
+      # trailing 50 log lines from both target Compose stacks so startup panics,
+      # permission errors, or bad config keys are immediately visible in CI.
       - name: Dump container logs on failure
         if: failure()
+        env:
+          ENV_FILE: ${{ github.workspace }}/.env.ci
+          AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
+          BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
         run: |
-          COMPOSE_FILE=$(find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) | head -n 1)
-          docker compose -f "$COMPOSE_FILE" --env-file .env.ci logs --tail=50
+          echo "=== Authelia & Redis Logs ==="
+          docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" logs --tail=50 || true
+
+          echo "=== Blocky Logs ==="
+          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" logs --tail=50 || true
+
 
   # ===========================================================================
   # Gate 2: Final Aggregator — Single Status Check for Branch Protection
