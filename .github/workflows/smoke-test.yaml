@@ -26,11 +26,12 @@ jobs:
   #      - Symptom: `no such service: redis`
   #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
   #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
-  #   2. Missing external Docker networks:
-  #      - Symptom: `network proxy declared as external, but could not be found`
-  #      - Why: Shared networks (`proxy`, `monitoring`) are created manually or
-  #        by other stacks on the real NAS, so they don't exist on a fresh VM.
-  #      - Fix: Pre-create external networks with `docker network create`.
+  #   2. Missing or unlabeled external Docker networks:
+  #      - Symptom: `network proxy was found but has incorrect label com.docker.compose.network`
+  #      - Why: Stacks that own networks (`nginx-proxy-manager` -> `proxy`) must
+  #        boot first so Docker Compose assigns the expected ownership labels,
+  #        while unbooted external networks (`monitoring`) are pre-created.
+  #      - Fix: Boot `nginx-proxy-manager` and `socket-proxy` in Stage 1.
   #   3. Host port 53 conflict on Ubuntu:
   #      - Symptom: `failed to bind host port 0.0.0.0:53: address already in use`
   #      - Why: Ubuntu's built-in `systemd-resolved` stub listener holds port 53.
@@ -43,10 +44,10 @@ jobs:
   #        replace `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
   #   5. Container UID permissions & startup ordering:
   #      - Why: Grafana (UID 472) and Prometheus (UID 65534) crash if mocked
-  #        host folders are root-only; Nginx crashes if upstream containers
-  #        (Authelia/Grafana) are not already running on the `proxy` network.
+  #        host folders are root-only; dependent services need network owners
+  #        (`nginx-proxy-manager`, `socket-proxy`) booted first.
   #      - Fix: `chmod 777` on mocked telemetry data folders, and boot stacks in
-  #        3 stages: (1) Identity & DNS -> (2) Observability -> (3) Nginx.
+  #        2 stages: (1) Network Owners & Core Perimeter -> (2) Observability.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -152,11 +153,12 @@ jobs:
       - name: Boot infrastructure stacks & run smoke checks
         env:
           ENV_FILE: ${{ github.workspace }}/.env.ci
+          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
           AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
-          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
         run: |
           set -euo pipefail
 
@@ -169,20 +171,23 @@ jobs:
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
           # WHY: Pre-creates external networks NOT created by our booted stacks
-          # (`proxy` is intentionally omitted here because Nginx Proxy Manager
-          # creates and owns `proxy` with proper Docker Compose labels).
+          # (`proxy` and `socket-proxy` are intentionally omitted here because
+          # Nginx Proxy Manager and Socket Proxy create and own those networks
+          # with proper Docker Compose labels).
           docker network create monitoring 2>/dev/null || true
-          docker network create socket-proxy 2>/dev/null || true
 
-          # WHY (Stage 1 — Network Owner & Core Perimeter): Nginx Proxy Manager
-          # boots first so Docker Compose creates the `proxy` network with the
-          # expected labels before Authelia, Blocky, and Observability attach.
+          # WHY (Stage 1 — Network Owners & Core Perimeter): Nginx Proxy Manager
+          # and Socket Proxy boot first so Docker Compose creates the `proxy`
+          # and `socket-proxy` networks with expected labels before Authelia,
+          # Blocky, and Observability attach to them.
           docker compose -f "$NGINX_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
 
           # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
-          # services attach to the existing `proxy` and `monitoring` networks.
+          # services attach to the existing `proxy`, `socket-proxy`, and
+          # `monitoring` networks.
           docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
           if [ -f "$MONITORING_COMPOSE" ]; then
             docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
@@ -211,9 +216,9 @@ jobs:
           echo "Checking Grafana..."
           docker exec grafana wget -qO- http://localhost:3000/api/health
 
-          # Smoke Check 5: Nginx config syntax & upstream resolution
-          echo "Checking Nginx..."
-          docker exec nginx nginx -t
+          # Smoke Check 5: Nginx Proxy Manager Config & Process Check
+          echo "Checking Nginx Proxy Manager..."
+          docker exec nginx-proxy-manager nginx -t
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics
@@ -222,13 +227,14 @@ jobs:
         if: failure()
         env:
           ENV_FILE: ${{ github.workspace }}/.env.ci
+          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
           AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
-          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
         run: |
-          for stack in "$AUTHELIA_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE" "$NGINX_COMPOSE"; do
+          for stack in "$NGINX_COMPOSE" "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE"; do
             if [ -f "$stack" ]; then
               echo "=== Logs for $stack ==="
               docker compose -f "$stack" --env-file "$ENV_FILE" logs --tail=50 || true
