@@ -178,6 +178,7 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
+| **blackbox-exporter** | `prom/blackbox-exporter:latest` | [Internal only](Internal only) | Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts |
 | **docker-event-watcher** | `docker.io/docker:27-cli` | Internal only | Read-only Docker Engine runtime audit streamer (exec & container lifecycle events -> Loki) |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.karthikeyan-home-lab.com:8443](https://grafana.karthikeyan-home-lab.com:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications (topic: grafana-alerts) |
@@ -202,6 +203,7 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 | :--- | :--- | :--- | :--- | :--- |
 | **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & NPM Log Collector) |
 | **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via NPM) |
+| **Blackbox Exporter** | `9115/tcp` | — | Layer 7 (HTTP) | Internal Synthetic Probe Endpoint |
 | **Blocky DNS Proxy** | `53/udp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `4000/tcp` | — | Layer 7 (HTTP) | Health Check / Telemetry Endpoint |
@@ -236,6 +238,7 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **authelia** | `default` | No | No | `ALL` | `no-new-privileges:true` |
+| **blackbox-exporter** | `65534:65534` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **blocky** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **docker-event-watcher** | `65534:65534` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **grafana** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
@@ -269,6 +272,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
+| **blackbox-exporter** | `tmpfs` | `RAM` | `/tmp:rw,noexec,nosuid,nodev,size=16m` | `rw` (Ephemeral) |
 | **blocky** | `bind` | `./config.yml` | `/app/config.yml` | `ro` (Read-Only) |
 | **blocky** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **blocky** | `tmpfs` | `RAM` | `/run` | `rw` (Ephemeral) |
