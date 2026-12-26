@@ -1,0 +1,93 @@
+# ==============================================================================
+# Traefik v3 Dynamic Configuration
+# Location: apps/tnas/infrastructure/network/traefik/config/dynamic.yml
+#
+# Purpose:
+#   - Defines HTTP middlewares referenced globally on 'websecure' or per-router.
+#   - Configures modern TLS 1.3 cipher/protocol policies and SSL certificates.
+#   - Hot-reloaded automatically by Traefik (--providers.file.watch=true).
+# ==============================================================================
+
+http:
+  middlewares:
+    # --------------------------------------------------------------------------
+    # 1. X-Request-ID Generator & Propagator ($trace_id Parity)
+    # --------------------------------------------------------------------------
+    # Replicates Nginx http_top.conf correlation ID behavior:
+    #   - Preserves X-Request-ID if already sent by an upstream proxy/client.
+    #   - Generates a fresh 32-char UUID if missing.
+    #   - Forwards X-Request-ID to Authelia & backend apps and echoes it back.
+    # Note: Verify keys below against .traefik.yml inside ./plugins-local/src/.
+    request-id:
+      plugin:
+        request-id:
+          headerName: "X-Request-ID"  # HTTP header key used to carry the correlation ID
+          override: false             # Keep existing ID if supplied by client/upstream
+          addToResponse: true         # Return X-Request-ID in HTTP response headers
+
+    # --------------------------------------------------------------------------
+    # 2. Authelia ForwardAuth Middleware (ADR-005 / Authelia v4.38+)
+    # --------------------------------------------------------------------------
+    # Delegates authentication & 2FA checks to Authelia before forwarding requests.
+    # Requires 'server.endpoints.authz.forward-auth' enabled in Authelia config.
+    authelia:
+      forwardAuth:
+        # Internal Authelia endpoint reachable via 'authelia-internal' network
+        address: "http://authelia:9091/api/authz/forward-auth"
+        trustForwardHeader: true      # Forward X-Forwarded-* headers (Host, Proto, For, URI)
+        authResponseHeaders:          # Identity headers injected into backend requests on 200 OK
+          - "Remote-User"
+          - "Remote-Groups"
+          - "Remote-Email"
+          - "Remote-Name"
+
+    # --------------------------------------------------------------------------
+    # 3. Baseline Security Headers (Applied Globally on 'websecure')
+    # --------------------------------------------------------------------------
+    # Hardens browser security defaults without breaking legitimate same-origin UIs.
+    secure-headers:
+      headers:
+        # HTTP Strict Transport Security (HSTS) - 1 Year
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true    # Enforce HTTPS across all subdomains (*.home.lab)
+        stsPreload: true              # Eligible for browser HSTS preload lists
+
+        # Clickjacking Protection
+        # Uses SAMEORIGIN globally so self-hosted apps (Grafana, Nextcloud, Home Assistant)
+        # can still embed their own internal frames. Use 'secure-headers-strict' for DENY.
+        customFrameOptionsValue: "SAMEORIGIN"
+
+        # Content & Referrer Hardening
+        contentTypeNosniff: true      # Prevent MIME-sniffing attacks (X-Content-Type-Options: nosniff)
+        browserXssFilter: true        # Legacy XSS protection header (X-XSS-Protection: 1; mode=block)
+        referrerPolicy: "strict-origin-when-cross-origin"
+
+        # Explicit Cross-Origin & Permissions Isolation
+        permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+
+    # --------------------------------------------------------------------------
+    # 4. Strict Security Headers (Optional Per-Router Override)
+    # --------------------------------------------------------------------------
+    # Chain this middleware on sensitive admin panels that should never load in any iframe.
+    secure-headers-strict:
+      headers:
+        frameDeny: true               # Enforces X-Frame-Options: DENY (overrides SAMEORIGIN)
+
+# ==============================================================================
+# TLS Protocol Hardening & Certificate Mapping
+# ==============================================================================
+tls:
+  options:
+    # Referenced by '--entryPoints.websecure.http.tls.options=modern@file'
+    modern:
+      minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and older)
+      sniStrict: true                 # Reject handshakes whose SNI does not match a loaded cert
+
+  # ----------------------------------------------------------------------------
+  # Existing NPM Wildcard / Multi-Domain Certificate
+  # ----------------------------------------------------------------------------
+  # Replace 'npm-1' with the exact folder name inside:
+  # /Volume1/DockerAppsData/nginx-proxy/letsencrypt/live/
+  certificates:
+    - certFile: /etc/letsencrypt/live/npm-1/fullchain.pem  # Public certificate chain
+      keyFile: /etc/letsencrypt/live/npm-1/privkey.pem     # Private key (must be readable by UID/GID 65534)

@@ -4,7 +4,7 @@
 # ==============================================================================
 # Provides unified metrics and ephemeral log aggregation for the TNAS cluster.
 # Logs are retained for 12 hours in RAM (tmpfs) to support end-to-end
-# X-Request-ID tracing across NPM, Authelia, and Navidrome without disk bloat.
+# X-Request-ID tracing across Traefik v3, Authelia, and Navidrome without disk bloat.
 # ==============================================================================
 
 services:
@@ -34,8 +34,8 @@ services:
     tmpfs:
       - /tmp
 
-    # Keep 'default' for internal monitoring targets and attach 'proxy' so
-    # Prometheus can scrape blocky:4000 and serve NPM without host ports.
+    # Keep 'default' (observability_default) for internal monitoring targets (including
+    # Traefik :8082/metrics) and attach 'proxy' for Traefik UI routing & blocky:4000.
     networks:
       - default
       - proxy
@@ -62,6 +62,15 @@ services:
       docs.name: "Prometheus Metrics"
       docs.internal_ports: "9090/tcp"
       docs.port.9090: "Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine"
+
+      # --- Traefik v3 Routing Rules ---
+      # Protected behind Authelia 2FA SSO and strict DENY iframe headers.
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.prometheus.rule: "Host(`prometheus.karthikeyan-home-lab.com`)"
+      traefik.http.routers.prometheus.entrypoints: "websecure"
+      traefik.http.routers.prometheus.middlewares: "secure-headers-strict@file,authelia@file"
+      traefik.http.services.prometheus.loadbalancer.server.port: "9090"
 
 
   # --------------------------------------------------------------------------
@@ -90,7 +99,7 @@ services:
       - /tmp
       - /run
 
-    # Keep 'default' to reach Prometheus & Loki; attach 'proxy' for NPM ingress
+    # Keep 'default' to reach Prometheus & Loki; attach 'proxy' for Traefik v3 ingress
     networks:
       - default
       - proxy
@@ -132,6 +141,16 @@ services:
       docs.name: "Grafana UI"
       docs.internal_ports: "3000/tcp"
       docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"
+
+      # --- Traefik v3 Routing Rules ---
+      # Protected behind Authelia 2FA SSO; inherits SAMEORIGIN framing from websecure
+      # so embedded dashboard panels render without X-Frame-Options blocks.
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.grafana.rule: "Host(`grafana.karthikeyan-home-lab.com`)"
+      traefik.http.routers.grafana.entrypoints: "websecure"
+      traefik.http.routers.grafana.middlewares: "authelia@file"
+      traefik.http.services.grafana.loadbalancer.server.port: "3000"
 
     configs:
       - source: grafana_dashboards_provider
@@ -198,14 +217,14 @@ services:
 
 
   # --------------------------------------------------------------------------
-  # Grafana Alloy - Docker Container & NPM Trace Log Collector
+  # Grafana Alloy - Docker Container & Traefik JSON Log Collector
   # --------------------------------------------------------------------------
   alloy:
     image: grafana/alloy:v1.5.1@sha256:01a63f4e032ce54ee94b22049bc27f597e74f85566478c377f4b5c7f020c1eb3
     container_name: alloy
     restart: unless-stopped
 
-    # Required to read the host Docker socket, container logs, and NPM trace logs
+    # Required to read container JSON logs under /var/lib/docker/containers
     user: "0:0"
 
     # CL-0007: Protect container root filesystem
@@ -242,12 +261,9 @@ services:
       # discovery queries route over TCP via wollomatic/socket-proxy:2375 instead.
       # Mounts TerraMaster TOS's custom Docker data root read-only so Alloy's
       # loki.source.file component can tail container JSON stdout/stderr logs directly
-      # from disk without streaming log payloads over the Docker Engine API.
+      # from disk (including Traefik v3's JSON access & X-Request-ID logs) without
+      # streaming log payloads over the Docker Engine API.
       - /Volume1/@apps/DockerEngine/DockerData/containers:/var/lib/docker/containers:ro
-
-      # Read-only mount of Nginx Proxy Manager's custom JSON access log so Alloy can
-      # ingest edge ingress entries and propagate X-Request-ID ($trace_id) into Loki.
-      - /Volume1/DockerAppsData/nginx-proxy/data/logs:/var/log/npm:ro
 
     # Wait for Loki to start before shipping container log streams
     depends_on:
@@ -266,7 +282,7 @@ services:
       docs.url: ""
       docs.name: "Grafana Alloy"
       docs.internal_ports: "12345/tcp"
-      docs.port.12345: "Layer 7 (HTTP) | Internal only (Container & NPM Log Collector)"
+      docs.port.12345: "Layer 7 (HTTP) | Internal only (Container & Traefik Log Collector)"
 
 # ==============================================================================
 # Networks
@@ -298,7 +314,7 @@ configs:
     file: ./loki-config.yaml
 
   # Configures Grafana Alloy (the log delivery truck) to discover containers via
-  # Socket Proxy, tail Docker JSON logs + Nginx Proxy Manager access logs,
+  # Socket Proxy, tail Docker JSON logs (including Traefik v3 access logs),
   # and ship them into Loki.
   alloy_config:
     file: ./config.alloy

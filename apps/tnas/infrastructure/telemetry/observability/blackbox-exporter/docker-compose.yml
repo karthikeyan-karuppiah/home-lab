@@ -2,8 +2,8 @@
 # Prometheus Blackbox Exporter — Continuous Synthetic Endpoint & DNS Prober
 # Location: apps/tnas/observability/blackbox-exporter/docker-compose.yml
 # ==============================================================================
-# Probes internal HTTP endpoints (Authelia, Navidrome, Grafana, Loki, ntfy,
-# Blocky, Alloy) and Blocky DNS resolution (192.168.1.110:53) every 15s.
+# Probes internal HTTP endpoints (Traefik, Authelia, Navidrome, Grafana, Loki,
+# ntfy, Blocky, Alloy) and Blocky DNS resolution (192.168.1.110:53) every 15s.
 # Managed independently by Doco-CD so probe updates never restart Prometheus/Grafana.
 # ==============================================================================
 
@@ -33,8 +33,8 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m
 
-    # Attached to `proxy` so Prometheus can scrape `:9115` and Blackbox Exporter
-    # can reach all internal services (Authelia, Navidrome, Loki, ntfy, Alloy)
+    # Attached to `proxy` and `observability_default` so Prometheus can scrape `:9115`
+    # and Blackbox Exporter can probe all internal services (including traefik:8082/ping)
     networks:
       - proxy
       - observability_default
@@ -57,9 +57,10 @@ services:
           cpus: '0.15'
           memory: 64M
 
-    # Covered by `.*wget.*` healthcheck exclusion in security-alerts.yaml
+    # Fixed URL (`http://127.0.0.1:9115/-/healthy`) so container transitions from
+    # 'starting' to 'healthy' cleanly (covered by `.*wget.*` in security-alerts.yaml)
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9115/-/healthy"]
       interval: 60s
       timeout: 5s
       retries: 3
