@@ -1,6 +1,6 @@
 # ==============================================================================
 # Grafana Unified Alerting — Synthetic Probes & Security Stream Heartbeat (ADR-011)
-# Location: apps/tnas/observability/monitoring/synthetic-alerts.yaml
+# Location: apps/tnas/infrastructure/telemetry/observability/blackbox-exporter/synthetic-alerts.yaml
 # Mounted to: /etc/grafana/provisioning/alerting/synthetic-alerts.yaml
 # ==============================================================================
 # Provisions two continuous availability rules routed to `grafana-ntfy`:
@@ -63,11 +63,10 @@ groups:
               # `instant` evaluates the latest sample at current time rather than
               # returning 300 individual 1-second range steps
               queryType: instant
-              # `probe_success` is 1 when healthy and 0 when the HTTP/DNS check fails.
-              # Filtering `== 0` returns ONLY failing targets, preserving their
-              # `instance` (target URL) and `job` (`blackbox-http` / `blackbox-dns`)
-              # labels for our `ntfy-incident-template` notification card.
-              expr: probe_success{job=~"blackbox-http|blackbox-dns"} == 0
+              # Returns all 8 `probe_success` series (`1` = UP, `0` = DOWN) so
+              # healthy checks evaluate as `Normal` instead of `NoData`. Step C
+              # (`lt 1`) fires only when a target drops to `0`.
+              expr: probe_success{job=~"blackbox-http|blackbox-dns"}
 
           # --------------------------------------------------------------------
           # Step C: Server-Side Threshold Expression
@@ -77,7 +76,7 @@ groups:
             datasourceUid: __expr__
             model:
               type: threshold
-              # Evaluates the `0` value returned by Step A for any failing target
+              # Evaluates the `0` or `1` value returned by Step A for each target
               expression: A
               conditions:
                 - evaluator:
