@@ -156,7 +156,7 @@ groups:
         annotations:
           summary: "Runtime security audit stream stopped on {{ $labels.host }}"
           description: "Zero Docker Engine events were ingested from docker-event-watcher into Loki over the last 10 minutes. Check docker-event-watcher, socket-proxy (-allowfrom DNS), and Grafana Alloy."
-          runbook_url: "https://github.com"
+          runbook_url: "https://github.com/karthikeyan-karuppiah/home-lab/tree/main/docs/runbooks/synthetic-alerts.md"
 
         labels:
           severity: critical
