@@ -66,7 +66,7 @@ groups:
               # Returns all 8 `probe_success` series (`1` = UP, `0` = DOWN) so
               # healthy checks evaluate as `Normal` instead of `NoData`. Step C
               # (`lt 1`) fires only when a target drops to `0`.
-              expr: probe_success{job=~"blackbox-http|blackbox-dns"}
+              expr: min by (instance, job) (probe_success{job=~"blackbox-http|blackbox-dns"})
 
           # --------------------------------------------------------------------
           # Step C: Server-Side Threshold Expression
