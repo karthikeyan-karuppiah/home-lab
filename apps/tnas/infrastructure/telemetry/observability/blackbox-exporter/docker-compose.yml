@@ -37,6 +37,7 @@ services:
     # can reach all internal services (Authelia, Navidrome, Loki, ntfy, Alloy)
     networks:
       - proxy
+      - observability_default
 
     # Mount probe module definitions read-only via Docker Compose configs
     configs:
@@ -82,4 +83,6 @@ configs:
 
 networks:
   proxy:
+    external: true
+  observability_default:
     external: true
