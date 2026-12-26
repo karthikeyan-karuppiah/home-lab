@@ -3,13 +3,14 @@
 # Location: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
 # ==============================================================================
 # Provides Single Sign-On (SSO) and Two-Factor Authentication (TOTP / Passkeys)
-# for all services behind Nginx Proxy Manager.
+# for all services behind Traefik v3 (ADR-004 / ADR-005).
 #
 # Architecture Flow:
-#   WireGuard -> Blocky -> Nginx Proxy Manager -> Authelia -> Application
+#   WireGuard -> Blocky -> Traefik v3 -> Authelia -> Application
 #
-# Authelia acts as the ForwardAuth gatekeeper. NPM queries Authelia to verify
-# active sessions before forwarding traffic to protected backend applications.
+# Authelia acts as the ForwardAuth gatekeeper. Traefik queries Authelia's
+# /api/authz/forward-auth endpoint to verify active sessions before forwarding
+# traffic to protected backend applications.
 # ==============================================================================
 
 services:
@@ -53,7 +54,7 @@ services:
       - /Volume1/DockerAppsData/authelia/config:/config
 
     # Authelia bridges two networks:
-    # - "proxy": Allows Nginx Proxy Manager to forward auth sub-requests to Authelia.
+    # - "proxy": Allows Traefik v3 to route login UI traffic and ForwardAuth checks.
     # - "authelia-internal": Connects Authelia privately to its Redis session store.
     networks:
       - proxy
@@ -94,7 +95,17 @@ services:
       docs.url: "https://auth.karthikeyan-home-lab.com:8443"
       docs.name: "Authelia"
       docs.internal_ports: "9091/tcp"
-      docs.port.9091: "Layer 7 (HTTP) | Internal only (reached via NPM)"
+      docs.port.9091: "Layer 7 (HTTP) | Internal only (reached via Traefik)"
+
+      # --- Traefik v3 Routing Rules ---
+      # Note: Do NOT attach 'authelia@file' middleware to Authelia itself to avoid
+      # an infinite redirect loop. Uses 'secure-headers-strict@file' (DENY framing).
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.authelia.rule: "Host(`auth.karthikeyan-home-lab.com`)"
+      traefik.http.routers.authelia.entrypoints: "websecure"
+      traefik.http.routers.authelia.middlewares: "secure-headers-strict@file"
+      traefik.http.services.authelia.loadbalancer.server.port: "9091"
 
 
   # --------------------------------------------------------------------------
@@ -179,7 +190,7 @@ configs:
 # Networks
 # ==============================================================================
 networks:
-  # External bridge network created by the Nginx Proxy Manager stack
+  # External shared ingress bridge network
   proxy:
     external: true
     name: proxy

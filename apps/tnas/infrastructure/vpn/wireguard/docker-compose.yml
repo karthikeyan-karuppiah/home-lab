@@ -73,6 +73,16 @@ services:
             docs.port.51820: "Layer 4 (UDP) | Mapped Gateway Cryptographic Entry"
             docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
 
+            # --- Traefik v3 Routing Rules ---
+            # Protects the WireGuard peer management UI behind Authelia 2FA SSO and
+            # strict DENY clickjacking headers while keeping UDP 51820 on the host.
+            traefik.enable: "true"
+            traefik.docker.network: "proxy"
+            traefik.http.routers.wg-easy.rule: "Host(`wg.karthikeyan-home-lab.com`)"
+            traefik.http.routers.wg-easy.entrypoints: "websecure"
+            traefik.http.routers.wg-easy.middlewares: "secure-headers-strict@file,authelia@file"
+            traefik.http.services.wg-easy.loadbalancer.server.port: "51821"
+
 secrets:
     wg_env:
         file: ./docker-compose.enc.env

@@ -1,4 +1,3 @@
-markdown
 # Home Infrastructure Lab
 
 [![Continuous Integration](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/ci.yaml/badge.svg)](https://github.com/karthikeyan-karuppiah/home-lab/actions/workflows/ci.yaml)
@@ -14,7 +13,7 @@ Everything is declared as code, secrets are encrypted in Git with SOPS + age, an
 - **Zero-trust perimeter** — only WireGuard (UDP 51820) is exposed to the internet
 - **True GitOps** — push to `main` → Doco-CD reconciles the stack
 - **Supply-chain security** — Trivy, Gitleaks, compose-lint, digest pinning, Release Please
-- **Observability** — Prometheus + Grafana + Loki with end-to-end request tracing
+- **Observability** — Prometheus + Grafana + Loki with end-to-end `X-Request-ID` tracing
 - **Clear decision history** — Architecture Decision Records for every major choice
 
 ### Documentation Map
@@ -52,10 +51,10 @@ flowchart TB
             DNS["Blocky DNS<br/>:53"]:::security
         end
 
-        %% 2. Edge + Auth (Redis now lives here)
+        %% 2. Edge + Auth (Traefik v3 + Authelia + Redis)
         subgraph L2 ["2️⃣ Edge & Auth Layer (proxy & authelia-internal)"]
             direction LR
-            NPM["Nginx Proxy Manager<br/>:8080 / :8443"]:::perimeter
+            Traefik["Traefik v3<br/>:8080 / :8443 / :8082"]:::perimeter
             Auth["Authelia<br/>:9091"]:::security
             Redis["Authelia Redis<br/>:6379"]:::security
         end
@@ -95,19 +94,21 @@ flowchart TB
     %% Main traffic & WSS Push return path
     Client --> Internet --> WG
     WG <--> DNS
-    WG --> NPM
-    NPM <--> Auth
+    WG --> Traefik
+    Traefik <-->|"ForwardAuth"| Auth
     Auth <--> Redis
-    NPM --> Navi
-    NPM --> Graf
-    NPM --> Ntfy
-    NPM <-->|"WSS Push"| Ntfy
+    Traefik --> Navi
+    Traefik --> Graf
+    Traefik --> Ntfy
+    Traefik <-->|"WSS Push"| Ntfy
 
-    %% Observability, Synthetic Probing & Alerting
+    %% Discovery, Observability, Synthetic Probing & Alerting
+    Traefik -->|"Labels (:2375)"| SockProxy
     Alloy -->|":ro File Tail"| DockerLogs
     Alloy -->|"Metadata (:2375)"| SockProxy
     Alloy --> Loki
     Loki -->|"Logs & Dead-Man's Switch"| Graf
+    Prom -->|"Scrape :8082/metrics"| Traefik
     Prom -->|"Scrape :4000/metrics"| DNS
     Prom <-->|"Probe :9115"| BB
     BB -.->|"Synthetic HTTP (200)"| Auth & Navi & Loki & Ntfy & Alloy
@@ -121,7 +122,7 @@ flowchart TB
 
     %% Control
     Doco --> Sock
-    Vol --- WG & NPM & Auth & Navi & Ntfy
+    Vol --- WG & Traefik & Auth & Navi & Ntfy
     Vol --> Restic --> Offsite
 ```
 ---
@@ -133,8 +134,8 @@ flowchart TB
 | Docker Compose + Doco-CD | Preserve native TOS storage/RAID while still having real pull-based GitOps |
 | SOPS + age | Zero-dependency encrypted secrets with easy bare-metal recovery |
 | WireGuard-only edge | No public HTTP surface; better mobile battery life than Tailscale |
-| Socket Proxy | No raw `docker.sock` mounts (even read-only) |
-| Planned Traefik migration | Move from ClickOps (NPM) to fully declarative routing |
+| Socket Proxy (`ADR-007`) | No raw `docker.sock` mounts (even read-only) for Traefik, Alloy, or Event Watcher |
+| Traefik v3 (`ADR-004`) | Declarative label-based routing, TLS 1.3 enforcement, native Prometheus metrics, and `X-Request-ID` correlation |
 
 → Full ADRs with context and trade-offs: **[docs/adr/](docs/adr/)**
 
@@ -155,9 +156,9 @@ All services below are declaratively managed via Docker Compose and continuously
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
 | **authelia** | `authelia/authelia:4.39` | [https://auth.karthikeyan-home-lab.com:8443](https://auth.karthikeyan-home-lab.com:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
-| **nginx-proxy-manager** | `jc21/nginx-proxy-manager` | [https://npm.karthikeyan-home-lab.com:8443](https://npm.karthikeyan-home-lab.com:8443) | Central reverse proxy, SSL termination, and X-Request-ID ($trace_id) generator |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
 | **socket-proxy** | `wollomatic/socket-proxy:1.10.0` | Internal only | Zero-dependency regex-filtered Docker API proxy isolating socket access |
+| **traefik** | `docker.io/traefik:v3.4.0` | [https://traefik.home.lab:8443](https://traefik.home.lab:8443) | Declarative reverse proxy, TLS 1.3 termination, Prometheus metrics, and X-Request-ID tracer |
 | **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.karthikeyan-home-lab.com:8443](https://wg.karthikeyan-home-lab.com:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
@@ -177,8 +178,8 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
-| **blackbox-exporter** | `prom/blackbox-exporter:latest` | [Internal only](Internal only) | Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts |
+| **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector tailing structured container JSON logs via wollomatic/socket-proxy discovery |
+| **blackbox-exporter** | `prom/blackbox-exporter:latest` | Internal only | Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts |
 | **docker-event-watcher** | `docker.io/docker:27-cli` | Internal only | Read-only Docker Engine runtime audit streamer (exec & container lifecycle events -> Loki) |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.karthikeyan-home-lab.com:8443](https://grafana.karthikeyan-home-lab.com:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications (topic: grafana-alerts) |
@@ -201,8 +202,8 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 
 | Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & NPM Log Collector) |
-| **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via NPM) |
+| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & Traefik JSON Log Collector) |
+| **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via Traefik ForwardAuth) |
 | **Blackbox Exporter** | `9115/tcp` | — | Layer 7 (HTTP) | Internal Synthetic Probe Endpoint |
 | **Blocky DNS Proxy** | `53/udp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
@@ -210,14 +211,14 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 | **Grafana UI** | `3000/tcp` | — | Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer |
 | **Grafana-ntfy Bridge** | `8080/tcp` | — | Layer 7 (HTTP) | Internal only (receives Grafana alert webhooks) |
 | **Grafana Loki** | `3100/tcp` | — | Layer 7 (HTTP) | Internal only (12h RAM-backed Log Store) |
-| **Navidrome Engine** | `4533/tcp` | — | Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO) |
-| **Nginx Proxy Manager** | `80/tcp` | `8080` | Layer 7 (HTTP) | Local Hostname Routing Engine |
-| **Nginx Proxy Manager** | `443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers |
-| **Nginx Proxy Manager** | `81/tcp` | — | Layer 7 (HTTP) | Internal Proxy Rules Configuration |
-| **ntfy Push Server** | `80/tcp` | — | Layer 7 (HTTP) | Internal Push Server (routed via NPM) |
+| **Navidrome Engine** | `4533/tcp` | — | Layer 7 (HTTP) | Internal only (protected by Traefik + Authelia SSO) |
+| **ntfy Push Server** | `80/tcp` | — | Layer 7 (HTTP) | Internal Push Server (routed via Traefik) |
 | **Prometheus Metrics** | `9090/tcp` | — | Layer 7 (HTTP) | Internal Time-Series Metrics & SLO Engine |
 | **Authelia Redis** | `6379/tcp` | — | Layer 7 (TCP) | Internal only (authelia-internal isolated network) |
 | **Docker Socket Proxy** | `2375/tcp` | — | Layer 7 (HTTP) | Internal only (Filtered Docker Engine API) |
+| **Traefik v3** | `8080/tcp` | `8080` | Layer 7 (HTTP) | Local Hostname Routing & HTTPS Redirect |
+| **Traefik v3** | `8443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers (TLS 1.3) |
+| **Traefik v3** | `8082/tcp` | — | Layer 7 (HTTP) | Internal Prometheus Metrics & Ping Endpoint (`monitoring-net`) |
 | **WireGuard VPN** | `51820/udp` | `51820` | Layer 4 (UDP) | Mapped Gateway Cryptographic Entry |
 | **WireGuard VPN** | `51821/tcp` | — | Layer 7 (HTTP) | Internal Peer Management Portal |
 
@@ -245,12 +246,12 @@ Every service is linted against OWASP and CIS Docker Benchmark rules (`compose-l
 | **grafana-ntfy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **loki** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **navidrome** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
-| **nginx-proxy-manager** | `default` | No | No | `ALL` | `no-new-privileges:true` |
 | **ntfy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **prometheus** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **redis** | `999:999` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **renovate** | `0:0` | No | No | None | None |
 | **socket-proxy** | `0:0` | Yes | No | `ALL` | `no-new-privileges:true` |
+| **traefik** | `65534:65534` | Yes | No | `ALL` | `no-new-privileges:true` |
 | **wg-easy** | `default` | Yes | No | `ALL` | `no-new-privileges:true` |
 
 </details>
@@ -269,7 +270,6 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | Service | Mount Type | Source | Container Target | Mode |
 | :--- | :--- | :--- | :--- | :--- |
 | **alloy** | `bind` | `/Volume1/@apps/DockerEngine/DockerData/containers` | `/var/lib/docker/containers` | `ro` (Read-Only) |
-| **alloy** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data/logs` | `/var/log/npm` | `ro` (Read-Only) |
 | **alloy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **authelia** | `bind` | `/Volume1/DockerAppsData/authelia/config` | `/config` | `rw` (Read-Write) |
 | **blackbox-exporter** | `tmpfs` | `RAM` | `/tmp:rw,noexec,nosuid,nodev,size=16m` | `rw` (Ephemeral) |
@@ -287,10 +287,6 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **navidrome** | `bind` | `/Volume1/DockerAppsData/navidrome/data` | `/data` | `rw` (Read-Write) |
 | **navidrome** | `bind` | `/Volume1/homes/carthy_k/songs` | `/music` | `ro` (Read-Only) |
 | **navidrome** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
-| **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/data` | `/data` | `rw` (Read-Write) |
-| **nginx-proxy-manager** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `rw` (Read-Write) |
-| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
-| **nginx-proxy-manager** | `tmpfs` | `RAM` | `/var/cache/nginx` | `rw` (Ephemeral) |
 | **ntfy** | `bind` | `/Volume1/DockerAppsData/ntfy/cache` | `/var/cache/ntfy` | `rw` (Read-Write) |
 | **ntfy** | `bind` | `/Volume1/DockerAppsData/ntfy/data` | `/var/lib/ntfy` | `rw` (Read-Write) |
 | **ntfy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
@@ -301,6 +297,10 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **redis** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
 | **socket-proxy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
+| **traefik** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `ro` (Read-Only) |
+| **traefik** | `bind` | `./plugins-local` | `/plugins-local` | `ro` (Read-Only) |
+| **traefik** | `bind` | `./config` | `/etc/traefik/dynamic` | `ro` (Read-Only) |
+| **traefik** | `tmpfs` | `RAM` | `/tmp:rw,noexec,nosuid,nodev,size=64m` | `rw` (Ephemeral) |
 | **wg-easy** | `bind` | `/Volume1/DockerAppsData/Wireguard` | `/etc/wireguard` | `rw` (Read-Write) |
 | **wg-easy** | `bind` | `/lib/modules` | `/lib/modules` | `ro` (Read-Only) |
 | **wg-easy** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
@@ -314,8 +314,9 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 ### Security Highlights
 
 - Only **one** public port: WireGuard UDP 51820
-- All application UIs sit behind Authelia
-- No container mounts the real Docker socket
+- All application UIs sit behind Authelia ForwardAuth (`ADR-005`)
+- No container mounts the real Docker socket (Traefik, Alloy, and Event Watcher all use `socket-proxy` per `ADR-007`)
+- Rootless (`65534:65534`), read-only rootfs edge ingress via Traefik v3 (`ADR-004`)
 - Secrets encrypted at rest in Git (SOPS + age)
 - Every PR is scanned for secrets, CVEs, and CIS Docker issues
 - Real-time Docker runtime audit alerting (`exec_start` and non-Compose container detection via Loki + Grafana)

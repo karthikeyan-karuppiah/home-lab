@@ -12,7 +12,7 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # CL-0005: No host ports exposed. All traffic must pass through Nginx Proxy Manager
+    # CL-0005: No host ports exposed. All traffic must pass through Traefik v3
     # and Authelia on the shared "proxy" network so auth cannot be bypassed directly.
     networks:
       - proxy
@@ -26,7 +26,7 @@ services:
       # ------------------------------------------------------------------------
       # Authelia Reverse Proxy Authentication (Single Sign-On)
       # ------------------------------------------------------------------------
-      # Trust the Remote-User header injected by Nginx Proxy Manager after Authelia 2FA
+      # Trust the Remote-User header injected by Traefik v3 after Authelia 2FA
       ND_EXTAUTH_USERHEADER: "Remote-User"
       # Only trust proxy headers coming from Docker's internal bridge subnets (RFC1918)
       # so no external client can spoof the Remote-User header.
@@ -44,8 +44,16 @@ services:
       docs.url: "https://music.karthikeyan-home-lab.com:8443"
       docs.name: "Navidrome Engine"
       docs.internal_ports: "4533/tcp"
-      docs.port.4533: "Layer 7 (HTTP) | Internal only (protected by NPM + Authelia SSO)"
+      docs.port.4533: "Layer 7 (HTTP) | Internal only (protected by Traefik + Authelia SSO)"
 
+      # --- Traefik v3 Routing Rules ---
+      # Enforces Authelia 2FA SSO and passes Remote-User header to Navidrome.
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.navidrome.rule: "Host(`music.karthikeyan-home-lab.com`)"
+      traefik.http.routers.navidrome.entrypoints: "websecure"
+      traefik.http.routers.navidrome.middlewares: "authelia@file"
+      traefik.http.services.navidrome.loadbalancer.server.port: "4533"
 
     tmpfs:
       # Ephemeral memory locations supporting required write structures under read-only roots

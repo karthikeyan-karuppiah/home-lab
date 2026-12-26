@@ -3,7 +3,8 @@
 # Location: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
 # ==============================================================================
 # Mediates read-only Docker Engine API access over an internal bridge network
-# for Grafana Alloy and Traefik v3 without exposing /var/run/docker.sock.
+# for Grafana Alloy, Docker Event Watcher, and Traefik v3 without exposing
+# /var/run/docker.sock directly.
 # ==============================================================================
 
 services:
@@ -36,9 +37,8 @@ services:
     command:
       - -loglevel=INFO
 
-      # Client Authorization: Resolves 'alloy' via Docker internal DNS and drops
-      # connections from any other container IP on the socket-proxy network.
-      # (Update to -allowfrom=alloy,traefik when migrating to Traefik v3 per ADR-004)
+      # Client Authorization: Resolves allowed consumer hostnames via Docker internal DNS
+      # and drops connections from any unauthorized container IP on 'socket-proxy'.
       - -allowfrom=alloy,docker-event-watcher,traefik
       - -listenip=0.0.0.0
       - -proxyport=2375
@@ -49,10 +49,11 @@ services:
       # Docker Go SDK initial API version negotiation ping
       - -allowHEAD=/_ping
 
-      # Endpoint Authorization: Allow ONLY unversioned /_ping and read-only container
-      # discovery, network metadata, events, and version checks.
+      # Endpoint Authorization: Allow ONLY unversioned /_ping & /version plus read-only
+      # container discovery, individual network inspection (needed by Traefik's
+      # 'traefik.docker.network=proxy' resolution), events, and version checks.
       # Implicitly blocks /logs, /archive, /exec, and all POST/PUT/DELETE calls.
-      - -allowGET=(/_ping|/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|networks|events|version|_ping))
+      - -allowGET=(/_ping|/version|/v1\.[0-9]+/(containers/(json|[a-zA-Z0-9_.-]+/json)|networks(/[a-zA-Z0-9_.-]+)?|events|version|_ping))
 
     deploy:
       resources:

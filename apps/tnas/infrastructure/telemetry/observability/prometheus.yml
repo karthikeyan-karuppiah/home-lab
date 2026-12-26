@@ -6,7 +6,19 @@ global:
 
 scrape_configs:
   # ============================================================================
-  # Job 1: Blocky DNS Metrics
+  # Job 1: Traefik v3 Edge Ingress Metrics (ADR-004)
+  # ============================================================================
+  # Scrapes native Prometheus metrics (entrypoint/service request rates, HTTP
+  # status codes, latency histograms, and TLS cert expiration) from Traefik's
+  # internal 'metrics' entrypoint (:8082) over 'observability_default'.
+  - job_name: 'traefik'
+    scrape_interval: 15s
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['traefik:8082']
+
+  # ============================================================================
+  # Job 2: Blocky DNS Metrics
   # ============================================================================
   # Unique identifier assigned to the 'job' label for all metrics collected from Blocky
   - job_name: 'blocky'
@@ -24,7 +36,7 @@ scrape_configs:
       - targets: ['blocky:4000']
 
   # ============================================================================
-  # Job 2: Core Observability Stack Self-Monitoring
+  # Job 3: Core Observability Stack Self-Monitoring
   # ============================================================================
   # Scrapes internal health and performance metrics from the telemetry containers
   - job_name: 'observability'
@@ -37,7 +49,7 @@ scrape_configs:
           - 'alloy:12345'
 
   # ============================================================================
-  # Job 3: Synthetic HTTP Health Probes via Blackbox Exporter (ADR-011)
+  # Job 4: Synthetic HTTP Health Probes via Blackbox Exporter (ADR-011)
   # ============================================================================
   # Uses the multi-target exporter pattern: Prometheus queries Blackbox Exporter's
   # `/probe` endpoint and passes each service health URL as a `?target=` parameter.
@@ -49,15 +61,16 @@ scrape_configs:
       module: [http_2xx]
 
     static_configs:
-      # Internal Docker DNS health endpoints across the `proxy` bridge network
+      # Internal Docker DNS health endpoints across the `proxy` & `observability_default` networks
       - targets:
+          - http://traefik:8082/ping        # Traefik v3 reverse proxy internal health listener
           - http://authelia:9091/api/health   # Authelia SSO & 2FA authentication engine
           - http://navidrome:4533/ping        # Navidrome Subsonic music streaming server
           - http://grafana:3000/api/health    # Grafana dashboards & unified alerting UI
           - http://loki:3100/ready            # Loki ephemeral RAM-backed log ingestion engine
           - http://ntfy:80/v1/health          # ntfy authenticated push notification server
           - http://blocky:4000/metrics        # Blocky DNS HTTP telemetry & health listener
-          - http://alloy:12345/-/ready        # Grafana Alloy log collector (tails NPM & Docker logs)
+          - http://alloy:12345/-/ready        # Grafana Alloy log collector (tails Docker JSON logs)
 
     # Three-step relabeling to route probes through `blackbox-exporter:9115` while
     # keeping each real service URL as the `instance` label in Grafana alerts:
@@ -73,7 +86,7 @@ scrape_configs:
         replacement: blackbox-exporter:9115
 
   # ============================================================================
-  # Job 4: Synthetic DNS Resolution Probe via Blackbox Exporter (ADR-011)
+  # Job 5: Synthetic DNS Resolution Probe via Blackbox Exporter (ADR-011)
   # ============================================================================
   # Sends a real DNS `A`-record query to Blocky on `192.168.1.110:53` every 15s
   # to verify that internal `*.karthikeyan-home-lab.com` domains resolve cleanly.
