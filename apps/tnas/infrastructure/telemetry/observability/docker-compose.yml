@@ -142,8 +142,6 @@ services:
         target: /etc/grafana/provisioning/datasources/datasources.yaml
       - source: grafana_notification_policies
         target: /etc/grafana/provisioning/alerting/notification-policies.yaml
-      - source: grafana_contact_points
-        target: /etc/grafana/provisioning/alerting/contact-points.yaml
       - source: grafana_synthetic_alerts
         target: /etc/grafana/provisioning/alerting/synthetic-alerts.yaml
 
@@ -279,28 +277,61 @@ networks:
   socket-proxy:
     external: true
 # ==============================================================================
-# Configs
+# Configs (Declarative GitOps Blueprints — Zero ClickOps)
 # ==============================================================================
-# Inject Git-tracked Loki and Alloy configurations directly from the doco-cd
-# checkout so updates pushed to Git automatically reconcile on the NAS.
+# Injects Git-tracked configurations directly into Loki, Alloy, and Grafana at
+# container startup so every datasource, dashboard, and alert rule reconciles
+# automatically via Doco-CD and survives a bare-metal NAS rebuild.
+#
+# Mental Model:
+#   - 2 Log Workers (Loki + Alloy): Collect and store text logs in RAM.
+#   - Grafana's 5-Piece Brain: Wires together (1) Where to look, (2) What to draw,
+#     (3 & 4) When to panic, and (5) Who to call & how to format the message.
 # ==============================================================================
 configs:
+  # ----------------------------------------------------------------------------
+  # Log Aggregation & Ingestion Workers (Loki & Grafana Alloy)
+  # ----------------------------------------------------------------------------
+  # Configures Loki (the text logbook) to store logs in ephemeral RAM (tmpfs)
+  # with a 12-hour retention window so NAS disks experience zero write wear.
   loki_config:
     file: ./loki-config.yaml
+
+  # Configures Grafana Alloy (the log delivery truck) to discover containers via
+  # Socket Proxy, tail Docker JSON logs + Nginx Proxy Manager access logs,
+  # and ship them into Loki.
   alloy_config:
     file: ./config.alloy
-  grafana_dashboards_provider:
-    file: ./grafana-dashboards.yaml
-  grafana_security_alerts:
-    file: ./monitoring/security-alerts.yaml
+
+  # ----------------------------------------------------------------------------
+  # Grafana's 5-Piece Brain (How Grafana Wires Itself Together at Boot)
+  # ----------------------------------------------------------------------------
+  # Piece 1 — "Where to Look": Registers Prometheus (`uid: prometheus` for
+  # numbers) and Loki (`uid: loki` for logs) with locked UIDs across rebuilds.
   grafana_datasources_provider:
     file: ./monitoring/grafana-datasources.yaml
-  grafana_notification_policies:
-    file: ./monitoring/notification-policies.yaml
-  grafana_contact_points:
-    file: ./monitoring/contact-points.yaml
+
+  # Piece 2 — "What to Draw": Tells Grafana where JSON dashboard files live so
+  # charts render automatically without manual UI imports.
+  grafana_dashboards_provider:
+    file: ./grafana-dashboards.yaml
+
+  # Piece 3 — "When to Panic (Security Camera — ADR-010)": Evaluates Loki every
+  # 60s to catch unauthorized `docker exec` sessions and rogue containers.
+  grafana_security_alerts:
+    file: ./monitoring/security-alerts.yaml
+
+  # Piece 4 — "When to Panic (Health Checkups & Heartbeat — ADR-011)": Evaluates
+  # Prometheus every 60s for failed HTTP/DNS probes (`probe_success == 0`) and
+  # checks Loki to ensure `docker-event-watcher` has not gone silent.
   grafana_synthetic_alerts:
     file: ./blackbox-exporter/synthetic-alerts.yaml
+
+  # Piece 5 — "Who to Call & How to Format the Call": Defines the Go incident
+  # template (`ntfy-incident-template`), the `grafana-ntfy` webhook receiver
+  # (`http://grafana-ntfy:8080`), and the root policy routing alerts to your phone.
+  grafana_notification_policies:
+    file: ./monitoring/notification-policies.yaml
 secrets:
   grafana_admin_password:
     file: ./docker-compose.enc.env
