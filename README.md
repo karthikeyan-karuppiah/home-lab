@@ -71,6 +71,7 @@ flowchart TB
             Watcher["Docker Event Watcher"]:::obs
             Alloy["Grafana Alloy"]:::obs
             Loki["Loki (12h)"]:::obs
+            BB["Blackbox Exporter<br/>:9115"]:::obs
             Prom["Prometheus"]:::obs
             Graf["Grafana"]:::obs
             Bridge["grafana-ntfy"]:::obs
@@ -102,12 +103,16 @@ flowchart TB
     NPM --> Ntfy
     NPM <-->|"WSS Push"| Ntfy
 
-    %% Observability & Alerting
+    %% Observability, Synthetic Probing & Alerting
     Alloy -->|":ro File Tail"| DockerLogs
     Alloy -->|"Metadata (:2375)"| SockProxy
-    Alloy --> Loki --> Graf
+    Alloy --> Loki
+    Loki -->|"Logs & Dead-Man's Switch"| Graf
     Prom -->|"Scrape :4000/metrics"| DNS
-    Prom --> Graf
+    Prom <-->|"Probe :9115"| BB
+    BB -.->|"Synthetic HTTP (200)"| Auth & Navi & Loki & Ntfy & Alloy
+    BB -.->|"Synthetic DNS (:53)"| DNS
+    Prom -->|"probe_success == 0"| Graf
     Graf -->|"Webhook (:8080)"| Bridge
     Bridge -->|"Push (ntfy-internal)"| Ntfy
     SockProxy --> Sock

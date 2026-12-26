@@ -1,8 +1,13 @@
 global:
-  scrape_interval: 15s  # Scrape target metrics every 15 seconds
+  # Default interval for scraping metrics from all targets unless overridden per job
+  scrape_interval: 15s
+  # How frequently Prometheus evaluates alerting and recording rules
   evaluation_interval: 15s
 
 scrape_configs:
+  # ============================================================================
+  # Job 1: Blocky DNS Metrics
+  # ============================================================================
   # Unique identifier assigned to the 'job' label for all metrics collected from Blocky
   - job_name: 'blocky'
 
@@ -18,6 +23,10 @@ scrape_configs:
       # - Use '<NAS-IP>:4000' if Prometheus runs in another stack, host network, or external node
       - targets: ['blocky:4000']
 
+  # ============================================================================
+  # Job 2: Core Observability Stack Self-Monitoring
+  # ============================================================================
+  # Scrapes internal health and performance metrics from the telemetry containers
   - job_name: 'observability'
     scrape_interval: 30s
     static_configs:
@@ -26,3 +35,66 @@ scrape_configs:
           - 'loki:3100'
           - 'grafana:3000'
           - 'alloy:12345'
+
+  # ============================================================================
+  # Job 3: Synthetic HTTP Health Probes via Blackbox Exporter (ADR-011)
+  # ============================================================================
+  # Uses the multi-target exporter pattern: Prometheus queries Blackbox Exporter's
+  # `/probe` endpoint and passes each service health URL as a `?target=` parameter.
+  - job_name: 'blackbox-http'
+    # Query the synthetic prober endpoint rather than Blackbox's own `/metrics`
+    metrics_path: /probe
+    params:
+      # Selects the `http_2xx` module defined in `blackbox.yml` (expects HTTP 200 within 5s)
+      module: [http_2xx]
+
+    static_configs:
+      # Internal Docker DNS health endpoints across the `proxy` bridge network
+      - targets:
+          - http://authelia:9091/api/health   # Authelia SSO & 2FA authentication engine
+          - http://navidrome:4533/ping        # Navidrome Subsonic music streaming server
+          - http://grafana:3000/api/health    # Grafana dashboards & unified alerting UI
+          - http://loki:3100/ready            # Loki ephemeral RAM-backed log ingestion engine
+          - http://ntfy:80/v1/health          # ntfy authenticated push notification server
+          - http://blocky:4000/metrics        # Blocky DNS HTTP telemetry & health listener
+          - http://alloy:12345/-/ready        # Grafana Alloy log collector (tails NPM & Docker logs)
+
+    # Three-step relabeling to route probes through `blackbox-exporter:9115` while
+    # keeping each real service URL as the `instance` label in Grafana alerts:
+    relabel_configs:
+      # 1. Copy the target URL from `static_configs` into the `?target=` URL query param
+      - source_labels: [__address__]
+        target_label: __param_target
+      # 2. Save that real target URL as the `instance` label so alerts name the broken service
+      - source_labels: [__param_target]
+        target_label: instance
+      # 3. Direct Prometheus's actual HTTP scrape request to the Blackbox Exporter container
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  # ============================================================================
+  # Job 4: Synthetic DNS Resolution Probe via Blackbox Exporter (ADR-011)
+  # ============================================================================
+  # Sends a real DNS `A`-record query to Blocky on `192.168.1.110:53` every 15s
+  # to verify that internal `*.karthikeyan-home-lab.com` domains resolve cleanly.
+  - job_name: 'blackbox-dns'
+    metrics_path: /probe
+    params:
+      # Selects the `dns_local_homelab` module defined in `blackbox.yml`
+      module: [dns_local_homelab]
+
+    static_configs:
+      # Host LAN IP and DNS port where Blocky listens for internal queries
+      - targets:
+          - 192.168.1.110:53
+
+    relabel_configs:
+      # 1. Pass `192.168.1.110:53` as `?target=192.168.1.110:53` to Blackbox Exporter
+      - source_labels: [__address__]
+        target_label: __param_target
+      # 2. Preserve `192.168.1.110:53` as the `instance` label on `probe_success` metrics
+      - source_labels: [__param_target]
+        target_label: instance
+      # 3. Route the scrape request to `blackbox-exporter:9115` over Docker DNS
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
