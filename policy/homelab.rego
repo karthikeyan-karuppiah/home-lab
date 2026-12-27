@@ -28,7 +28,7 @@ import rego.v1
 # 1. Zero-Trust Port Matrix
 # ------------------------------------------------------------------------------
 # Define a Set (unique list) of gateway services allowed to bind ports to the host.
-allowed_port_services := {"wg-easy", "blocky", "nginx-proxy-manager"}
+allowed_port_services := {"wg-easy", "blocky", "traefik"}
 
 # `deny contains msg` builds a set of error messages. If this set is non-empty,
 # Conftest fails the test (exit code 1).
