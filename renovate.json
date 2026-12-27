@@ -54,7 +54,7 @@
       "matchPackageNames": [
         "/wg-easy/",
         "/authelia/",
-        "/nginx-proxy-manager/",
+        "/traefik/",
         "/blocky/",
         "/doco-cd/"
       ],

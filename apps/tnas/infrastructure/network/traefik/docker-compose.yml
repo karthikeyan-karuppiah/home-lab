@@ -6,6 +6,8 @@
 #   - Rootless/unprivileged execution (UID/GID 65534) with read-only rootfs.
 #   - All Linux capabilities dropped; privilege escalation explicitly blocked.
 #   - Docker API access mediated via Socket Proxy (ADR-007) on isolated network.
+#   - Native Let's Encrypt wildcard certificates via Cloudflare DNS-01 challenge.
+#   - Secrets injected via SOPS-encrypted secrets.enc.env (CF_DNS_API_TOKEN, ACME_EMAIL).
 #   - Hot-reloadable dynamic file provider mounted via directory bind-mount.
 #   - Metrics and healthcheck ping isolated to a dedicated internal network.
 # ==============================================================================
@@ -17,7 +19,7 @@ services:
     restart: unless-stopped
 
     # Run as unprivileged user 'nobody' (UID/GID 65534) to limit container breakout impact.
-    # Requires host POSIX ACLs on /Volume1/DockerAppsData/nginx-proxy/letsencrypt.
+    # Requires host folder & acme.json owned by 65534:65534 (chmod 600 on acme.json).
     user: "65534:65534"
 
     # --- Container Security Hardening ---
@@ -47,9 +49,13 @@ services:
 
     # --- Persistent, Dynamic & Local Volumes ---
     volumes:
-      # 1. Reuse existing NPM Let's Encrypt certificates strictly read-only (:ro).
-      #    Note: Ensure UID/GID 65534 has rx access to live/ and archive/ on TNAS.
-      - /Volume1/DockerAppsData/nginx-proxy/letsencrypt:/etc/letsencrypt:ro
+      # 1. Persistent ACME storage for native Traefik Let's Encrypt certificates.
+      #    Host setup on TNAS:
+      #      mkdir -p /Volume1/DockerAppsData/traefik/letsencrypt
+      #      touch /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
+      #      chown -R 65534:65534 /Volume1/DockerAppsData/traefik/letsencrypt
+      #      chmod 600 /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
+      - /Volume1/DockerAppsData/traefik/letsencrypt:/letsencrypt
 
       # 2. Pre-bundled local plugin directory for X-Request-ID UUID fallback
       #    (avoids outbound downloads at boot on a read-only root filesystem).
@@ -58,6 +64,10 @@ services:
       # 3. Mount the dynamic config directory (not a single file or Docker config)
       #    so inotify/fsnotify detects atomic editor saves and hot-reloads cleanly.
       - ./config:/etc/traefik/dynamic:ro
+
+    # --- SOPS-Encrypted Secrets (CF_DNS_API_TOKEN, ACME_EMAIL) ---
+    env_file:
+      - ./secrets.enc.env
 
     environment:
       - TZ=Europe/Stockholm
@@ -81,16 +91,26 @@ services:
       # Update '<owner>/<repo>' below to match your local plugin folder structure.
       - "--experimental.localPlugins.request-id.moduleName=github.com/<owner>/<repo>"
 
+      # --- Let's Encrypt ACME via Cloudflare DNS-01 ---
+      - "--certificatesResolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesResolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      - "--certificatesResolvers.letsencrypt.acme.dnsChallenge=true"
+      - "--certificatesResolvers.letsencrypt.acme.dnsChallenge.provider=cloudflare"
+      - "--certificatesResolvers.letsencrypt.acme.dnsChallenge.resolvers=1.1.1.1:53,8.8.8.8:53"
+
       # --- Entrypoints (HTTP -> HTTPS Permanent Redirect) ---
       - "--entryPoints.web.address=:8080"
       - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
       - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
       - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
 
-      # --- Entrypoints (HTTPS & Default Middleware Chain) ---
+      # --- Entrypoints (HTTPS, Default Wildcard TLS & Middleware Chain) ---
       - "--entryPoints.websecure.address=:8443"
       - "--entryPoints.websecure.http.tls=true"
       - "--entryPoints.websecure.http.tls.options=modern@file"
+      - "--entryPoints.websecure.http.tls.certResolver=letsencrypt"
+      - "--entryPoints.websecure.http.tls.domains[0].main=karthikeyan-home-lab.com"
+      - "--entryPoints.websecure.http.tls.domains[0].sans=*.karthikeyan-home-lab.com"
       # Chain order: 1. Generate/Preserve X-Request-ID -> 2. Apply Security Headers
       - "--entryPoints.websecure.http.middlewares=request-id@file,secure-headers@file"
 
@@ -135,7 +155,7 @@ services:
       # Custom documentation/inventory labels for internal homelab dashboard
       docs.group: "Edge Ingress, Routing & Identity"
       docs.summary: "Declarative reverse proxy, SSL termination, Prometheus metrics, and X-Request-ID tracer"
-      docs.url: "https://home.lab"
+      docs.url: "https://traefik.karthikeyan-home-lab.com"
       docs.name: "Traefik v3"
       docs.internal_ports: "8082/tcp"
       docs.port.8080: "Layer 7 (HTTP) | Local Hostname Routing & HTTPS Redirect"
@@ -145,7 +165,7 @@ services:
       # Traefik routing rules for its own dashboard
       traefik.enable: "true"
       traefik.docker.network: "proxy"
-      traefik.http.routers.traefik-dashboard.rule: "Host(`https://karthikeyan-home-lab.com`)"
+      traefik.http.routers.traefik-dashboard.rule: "Host(`traefik.karthikeyan-home-lab.com`)"
       traefik.http.routers.traefik-dashboard.entrypoints: "websecure"
       traefik.http.routers.traefik-dashboard.service: "api@internal"
       traefik.http.routers.traefik-dashboard.middlewares: "authelia@file"  # Protect via Authelia SSO

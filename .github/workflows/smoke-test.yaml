@@ -27,11 +27,12 @@ jobs:
   #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
   #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
   #   2. Missing or unlabeled external Docker networks:
-  #      - Symptom: `network proxy was found but has incorrect label com.docker.compose.network`
-  #      - Why: Stacks that own networks (`nginx-proxy-manager` -> `proxy`) must
-  #        boot first so Docker Compose assigns the expected ownership labels,
-  #        while unbooted external networks (`monitoring`) are pre-created.
-  #      - Fix: Boot `nginx-proxy-manager` and `socket-proxy` in Stage 1.
+  #      - Symptom: `network authelia-internal declared as external, but could not be found`
+  #      - Why: Traefik attaches to `socket-proxy-net`, `authelia-internal`, and
+  #        `monitoring-net`, while owning `proxy`. Network owners (`socket-proxy`
+  #        and `authelia`) must boot before `traefik`, and `monitoring-net` must
+  #        be pre-created.
+  #      - Fix: Boot `socket-proxy` and `authelia` before `traefik` in Stage 1.
   #   3. Host port 53 conflict on Ubuntu:
   #      - Symptom: `failed to bind host port 0.0.0.0:53: address already in use`
   #      - Why: Ubuntu's built-in `systemd-resolved` stub listener holds port 53.
@@ -43,11 +44,10 @@ jobs:
   #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user and
   #        replace `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
   #   5. Container UID permissions & startup ordering:
-  #      - Why: Grafana (UID 472) and Prometheus (UID 65534) crash if mocked
-  #        host folders are root-only; dependent services need network owners
-  #        (`nginx-proxy-manager`, `socket-proxy`) booted first.
-  #      - Fix: `chmod 777` on mocked telemetry data folders, and boot stacks in
-  #        2 stages: (1) Network Owners & Core Perimeter -> (2) Observability.
+  #      - Why: Rootless Traefik (UID 65534), Grafana (UID 472), and Prometheus
+  #        (UID 65534) crash if mocked host folders are root-only.
+  #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt` folder, `chmod 777`
+  #        on telemetry folders, and boot stacks in 2 stages.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -74,8 +74,15 @@ jobs:
           # WHY: Production Compose files bind-mount `/Volume1/...` paths from
           # your TerraMaster NAS. Creating them beforehand stops Docker from
           # failing on missing config mounts or creating root-owned folders.
-          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,nginx-proxy/data/logs,nginx-proxy/letsencrypt,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
+          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,traefik/config,traefik/letsencrypt,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
           sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
+
+          # WHY: Rootless Traefik (`user: "65534:65534"`) requires `acme.json`
+          # to be owned by 65534:65534 with strict 600 permissions so it can
+          # read/write certificates without failing startup validation.
+          sudo touch /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
+          sudo chown -R 65534:65534 /Volume1/DockerAppsData/traefik/letsencrypt
+          sudo chmod 600 /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
 
           # WHY: Grafana (UID 472) and Prometheus (UID 65534) run as non-root
           # users inside their containers and crash with "permission denied"
@@ -103,7 +110,7 @@ jobs:
           sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
           sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true
           sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
-          sudo cp apps/tnas/infrastructure/network/nginx/*.conf /Volume1/DockerAppsData/nginx-proxy/ 2>/dev/null || true
+          sudo cp -r apps/tnas/infrastructure/network/traefik/* /Volume1/DockerAppsData/traefik/ 2>/dev/null || true
           sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
 
           # WHY: Extracts every secret variable name (`KEY=...`) from all `.env`
@@ -153,7 +160,7 @@ jobs:
       - name: Boot infrastructure stacks & run smoke checks
         env:
           ENV_FILE: ${{ github.workspace }}/.env.ci
-          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          TRAEFIK_COMPOSE: apps/tnas/infrastructure/network/traefik/docker-compose.yml
           SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
           AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
@@ -170,24 +177,24 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # WHY: Pre-creates external networks NOT created by our booted stacks
-          # (`proxy` and `socket-proxy` are intentionally omitted here because
-          # Nginx Proxy Manager and Socket Proxy create and own those networks
-          # with proper Docker Compose labels).
+          # WHY: Pre-creates external networks NOT created by Stage 1 stacks
+          # (`proxy`, `socket-proxy-net`, and `authelia-internal` are omitted
+          # here so their owning stacks create them with Compose labels).
+          docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
-          # WHY (Stage 1 — Network Owners & Core Perimeter): Nginx Proxy Manager
-          # and Socket Proxy boot first so Docker Compose creates the `proxy`
-          # and `socket-proxy` networks with expected labels before Authelia,
-          # Blocky, and Observability attach to them.
-          docker compose -f "$NGINX_COMPOSE" --env-file "$ENV_FILE" up -d
+          # WHY (Stage 1 — Network Owners & Core Perimeter): Socket Proxy and
+          # Authelia boot first so Docker Compose creates `socket-proxy-net` and
+          # `authelia-internal` with expected labels before Traefik attaches to
+          # them and creates `proxy`.
           docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$TRAEFIK_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
 
           # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
-          # services attach to the existing `proxy`, `socket-proxy`, and
-          # `monitoring` networks.
+          # services attach to the existing `proxy`, `socket-proxy-net`, and
+          # `monitoring-net` networks.
           docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
           if [ -f "$MONITORING_COMPOSE" ]; then
             docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
@@ -216,9 +223,9 @@ jobs:
           echo "Checking Grafana..."
           docker exec grafana wget -qO- http://localhost:3000/api/health
 
-          # Smoke Check 5: Nginx Proxy Manager Config & Process Check
-          echo "Checking Nginx Proxy Manager..."
-          docker exec nginx-proxy-manager nginx -t
+          # Smoke Check 5: Traefik Healthcheck & Ping Endpoint (port 8082)
+          echo "Checking Traefik..."
+          docker exec traefik traefik healthcheck --ping
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics
@@ -227,14 +234,14 @@ jobs:
         if: failure()
         env:
           ENV_FILE: ${{ github.workspace }}/.env.ci
-          NGINX_COMPOSE: apps/tnas/infrastructure/network/nginx/docker-compose.yml
+          TRAEFIK_COMPOSE: apps/tnas/infrastructure/network/traefik/docker-compose.yml
           SOCKET_PROXY_COMPOSE: apps/tnas/infrastructure/networksecurity/socket-proxy/docker-compose.yml
           AUTHELIA_COMPOSE: apps/tnas/infrastructure/identity/authelia/docker-compose.yml
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
         run: |
-          for stack in "$NGINX_COMPOSE" "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE"; do
+          for stack in "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$TRAEFIK_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE"; do
             if [ -f "$stack" ]; then
               echo "=== Logs for $stack ==="
               docker compose -f "$stack" --env-file "$ENV_FILE" logs --tail=50 || true

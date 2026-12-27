@@ -83,11 +83,3 @@ tls:
       minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and older)
       sniStrict: true                 # Reject handshakes whose SNI does not match a loaded cert
 
-  # ----------------------------------------------------------------------------
-  # Existing NPM Wildcard / Multi-Domain Certificate
-  # ----------------------------------------------------------------------------
-  # Replace 'npm-1' with the exact folder name inside:
-  # /Volume1/DockerAppsData/nginx-proxy/letsencrypt/live/
-  certificates:
-    - certFile: /etc/letsencrypt/live/npm-1/fullchain.pem  # Public certificate chain
-      keyFile: /etc/letsencrypt/live/npm-1/privkey.pem     # Private key (must be readable by UID/GID 65534)
