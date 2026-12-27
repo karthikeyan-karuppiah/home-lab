@@ -82,4 +82,3 @@ tls:
     modern:
       minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and older)
       sniStrict: true                 # Reject handshakes whose SNI does not match a loaded cert
-

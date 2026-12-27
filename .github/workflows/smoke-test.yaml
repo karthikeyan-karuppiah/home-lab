@@ -26,13 +26,12 @@ jobs:
   #      - Symptom: `no such service: redis`
   #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
   #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
-  #   2. Missing or unlabeled external Docker networks:
-  #      - Symptom: `network authelia-internal declared as external, but could not be found`
-  #      - Why: Traefik attaches to `socket-proxy-net`, `authelia-internal`, and
-  #        `monitoring-net`, while owning `proxy`. Network owners (`socket-proxy`
-  #        and `authelia`) must boot before `traefik`, and `monitoring-net` must
-  #        be pre-created.
-  #      - Fix: Boot `socket-proxy` and `authelia` before `traefik` in Stage 1.
+  #   2. Circular & external Docker network dependencies:
+  #      - Symptom: `network proxy declared as external, but could not be found`
+  #      - Why: `authelia` expects `proxy` to exist, while `traefik` expects
+  #        `authelia-internal`, `socket-proxy`, and `monitoring-net` to exist.
+  #      - Fix: Pre-create `proxy` and `monitoring-net` before Stage 1, and
+  #        boot `socket-proxy` and `authelia` before `traefik`.
   #   3. Host port 53 conflict on Ubuntu:
   #      - Symptom: `failed to bind host port 0.0.0.0:53: address already in use`
   #      - Why: Ubuntu's built-in `systemd-resolved` stub listener holds port 53.
@@ -177,23 +176,23 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # WHY: Pre-creates external networks NOT created by Stage 1 stacks
-          # (`proxy`, `socket-proxy-net`, and `authelia-internal` are omitted
-          # here so their owning stacks create them with Compose labels).
+          # WHY: Pre-creates shared/external networks before Stage 1 stacks boot
+          # (`proxy` breaks the circular dependency between Authelia and Traefik;
+          # `socket-proxy` and `authelia-internal` are created by their owning stacks).
+          docker network create proxy 2>/dev/null || true
           docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
           # WHY (Stage 1 — Network Owners & Core Perimeter): Socket Proxy and
-          # Authelia boot first so Docker Compose creates `socket-proxy-net` and
-          # `authelia-internal` with expected labels before Traefik attaches to
-          # them and creates `proxy`.
+          # Authelia boot first so Docker Compose creates `socket-proxy` and
+          # `authelia-internal` with expected labels before Traefik attaches to them.
           docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$TRAEFIK_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
 
           # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
-          # services attach to the existing `proxy`, `socket-proxy-net`, and
+          # services attach to the existing `proxy`, `socket-proxy`, and
           # `monitoring-net` networks.
           docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
           if [ -f "$MONITORING_COMPOSE" ]; then

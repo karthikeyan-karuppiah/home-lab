@@ -76,7 +76,7 @@ services:
     networks:
       - proxy              # Shared bridge network for routing traffic to backend containers
       - authelia-internal  # Isolated network for Authelia ForwardAuth SSO checks
-      - socket-proxy-net   # Isolated network to reach the Docker Socket Proxy (ADR-007)
+      - socket-proxy       # Isolated network to reach the Docker Socket Proxy (ADR-007)
       - monitoring-net     # Isolated network for Prometheus scraping & internal ping
 
     command:
@@ -175,11 +175,10 @@ services:
 # ==============================================================================
 networks:
   proxy:
-    name: proxy
-    driver: bridge          # Created and managed by this compose stack
+    external: true          # Shared ingress network (pre-created / shared across stacks)
   authelia-internal:
     external: true          # Pre-existing network managed by the Authelia stack
-  socket-proxy-net:
+  socket-proxy:
     external: true          # Pre-existing network managed by the Socket Proxy stack
   monitoring-net:
     external: true          # Pre-existing network shared only with Prometheus/monitoring
