@@ -180,6 +180,7 @@ jobs:
           # (`proxy` breaks the circular dependency between Authelia and Traefik;
           # `socket-proxy` and `authelia-internal` are created by their owning stacks).
           docker network create proxy 2>/dev/null || true
+          docker network create observability_default 2>/dev/null || true
           docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
