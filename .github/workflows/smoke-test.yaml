@@ -123,6 +123,10 @@ jobs:
 
           touch .env.ci
 
+          # Point Traefik ACME resolver to Let's Encrypt Staging in CI to avoid
+          # hitting production rate limits with dummy Cloudflare credentials.
+          echo "ACME_CA_SERVER=https://letsencrypt.org" >> .env.ci
+
       # -----------------------------------------------------------------------
       # 3. Static Configuration Compilation & Interpolation Validation
       # -----------------------------------------------------------------------
@@ -233,30 +237,30 @@ jobs:
           fi
 
           # C2. Global & Router Middlewares on HTTPS :8443 (/dashboard/)
-          # RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
-          #echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
-          #echo "$RESPONSE_HEADERS"
+          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
+          echo "$RESPONSE_HEADERS"
 
-          #echo "$RESPONSE_HEADERS" | grep -qi "^X-Request-ID:" || {
-          #  echo "Missing X-Request-ID header from Traefik request-id plugin!"
-          #  exit 1
-          #}
-          #echo "$RESPONSE_HEADERS" | grep -qi "^Strict-Transport-Security:" || {
-          #  echo "Missing Strict-Transport-Security header from secure-headers middleware!"
-          #  exit 1
-          #}
-          #echo "$RESPONSE_HEADERS" | grep -qi "^X-Frame-Options: DENY" || {
-          #  echo "Missing X-Frame-Options: DENY from secure-headers-strict middleware!"
-          #  exit 1
-          #}
+          echo "$RESPONSE_HEADERS" | grep -qi "^X-Request-ID:" || {
+            echo "Missing X-Request-ID header from Traefik request-id plugin!"
+            exit 1
+          }
+          echo "$RESPONSE_HEADERS" | grep -qi "^Strict-Transport-Security:" || {
+            echo "Missing Strict-Transport-Security header from secure-headers middleware!"
+            exit 1
+          }
+          echo "$RESPONSE_HEADERS" | grep -qi "^X-Frame-Options: DENY" || {
+            echo "Missing X-Frame-Options: DENY from secure-headers-strict middleware!"
+            exit 1
+          }
 
           # C3. Authelia ForwardAuth Enforcement on Protected Traefik Dashboard
-          #AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
-          #echo "Unauthenticated Traefik dashboard status: ${AUTH_STATUS}"
-          #if [[ "$AUTH_STATUS" != "302" && "$AUTH_STATUS" != "401" && "$AUTH_STATUS" != "403" ]]; then
-          #  echo "Security Regression: Protected dashboard returned ${AUTH_STATUS} instead of ForwardAuth redirect/deny!"
-          #  exit 1
-          #fi
+          AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          echo "Unauthenticated Traefik dashboard status: ${AUTH_STATUS}"
+          if [[ "$AUTH_STATUS" != "302" && "$AUTH_STATUS" != "401" && "$AUTH_STATUS" != "403" ]]; then
+            echo "Security Regression: Protected dashboard returned ${AUTH_STATUS} instead of ForwardAuth redirect/deny!"
+            exit 1
+          fi
 
           echo "All deterministic health, stability, and end-to-end edge security checks passed!"
 

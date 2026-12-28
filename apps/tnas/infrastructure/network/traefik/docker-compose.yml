@@ -132,6 +132,12 @@ services:
       - "--metrics.prometheus.entryPoint=metrics"
       - "--entryPoints.metrics.address=:8082"  # Internal-only metrics port (not published to host)
 
+      # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
+      - "--certificatesresolvers.cloudflare.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+      - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
+      - "--certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare"
+      - "--certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,9.9.9.9:53"
+      - "--certificatesresolvers.cloudflare.acme.storage=/etc/traefik/acme/acme.json"
     # --- Container Healthcheck ---
     # WHY: Running `traefik healthcheck` spawns a separate CLI process that does
     # NOT inherit CLI flags from the running main Traefik server. Without both
