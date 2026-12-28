@@ -230,7 +230,7 @@ jobs:
 
           # Smoke Check 5: Traefik Healthcheck & Ping Endpoint (port 8082)
           echo "Checking Traefik..."
-          docker exec traefik traefik healthcheck --ping
+          docker exec traefik traefik healthcheck --ping --ping.entryPoint=metrics
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics

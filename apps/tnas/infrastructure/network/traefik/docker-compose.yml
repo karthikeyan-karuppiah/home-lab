@@ -134,7 +134,7 @@ services:
 
     # --- Container Healthcheck ---
     healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=metrics"] # --ping.entryPoint=metrics to the healthcheck command so Traefik checks port 8082 instead of 8080
       interval: 30s
       timeout: 5s
       retries: 3
