@@ -184,6 +184,11 @@ jobs:
           docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
+          # WHY: Production Compose files bind ports explicitly to the NAS LAN IP
+          # (`192.168.1.110`). Adding it as a temporary loopback alias on the CI
+          # runner lets Docker bind `192.168.1.110:8080` and `:8443` without errors.
+          sudo ip addr add 192.168.1.110/32 dev lo 2>/dev/null || true
+
           # WHY (Stage 1 — Network Owners & Core Perimeter): Socket Proxy and
           # Authelia boot first so Docker Compose creates `socket-proxy` and
           # `authelia-internal` with expected labels before Traefik attaches to them.
