@@ -125,7 +125,7 @@ jobs:
 
           # Point Traefik ACME resolver to Let's Encrypt Staging in CI to avoid
           # hitting production rate limits with dummy Cloudflare credentials.
-          echo "ACME_CA_SERVER=https://letsencrypt.org" >> .env.ci
+          printf 'ACME_CA_SERVER=https://%s/directory\n' 'acme-staging-v02.api.letsencrypt.org' >> .env.ci
 
       # -----------------------------------------------------------------------
       # 3. Static Configuration Compilation & Interpolation Validation
