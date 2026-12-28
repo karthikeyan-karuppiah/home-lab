@@ -7,7 +7,7 @@ flowchart BT
     L1["<b>1. Static Linting & Security Scanning</b><br/>Syntax, secrets, CVEs, CIS benchmarks"]
     L2["<b>2. Policy-as-Code (OPA / Conftest)</b><br/>Custom architectural & ADR enforcement"]
     L3["<b>3. Compose Config Dry-Runs</b><br/>Variable interpolation & merge validation"]
-    L4["<b>4. Ephemeral Integration & Smoke Tests</b><br/>Auth, DNS, VPN runtime verification"]
+    L4["<b>4. Ephemeral Integration & Smoke Tests</b><br/>Auth, DNS, Reverse Proxy & Observability runtime verification"]
     MAIN(["🚀 Merge to main & Doco-CD Reconcile"])
 
     L1 --> L2 --> L3 --> L4 --> MAIN
@@ -77,7 +77,7 @@ package main
 import rego.v1
 
 # Allowlist of gateway services permitted to bind host ports
-allowed_port_services := {"wg-easy", "blocky", "nginx-proxy-manager"}
+allowed_port_services := {"wg-easy", "blocky", "traefik"}
 
 deny contains msg if {
     # 1. Loop through every service in `input.services`
@@ -99,24 +99,72 @@ When Conftest runs, it outputs:
 
 #### Enforced Architectural Guardrails
 Evaluates all Compose files under `apps/` against custom architectural policies in `policy/` that generic linters cannot express:
-* **Zero-Trust Port Matrix:** Only `wg-easy`, `blocky`, and `nginx-proxy-manager` may map host ports (`ports:`). All other services must communicate strictly over internal Docker networks.
+* **Zero-Trust Port Matrix:** Only `wg-easy`, `blocky`, and `traefik` may map host ports (`ports:`). All other services must communicate strictly over internal Docker networks.
 * **Micro-Segmentation:** `redis` must only attach to `authelia-internal` so session data is never exposed to the general proxy network.
 * **Socket Proxy Isolation:** Only `socket-proxy` may mount `/var/run/docker.sock`, preventing compromised containers from gaining root-equivalent control over the Docker daemon.
 * **NAS Storage Compliance:** Host bind mounts must target `/Volume1/` or relative paths, and `read_only: true` services must mount `tmpfs` for `/tmp` so apps don't crash on startup.
 
+---
+
 ### 3. Compose Config Dry-Run *(Compilation Check)*
-Generates `.env.ci` with dummy values and runs `docker compose config --quiet` to verify variable interpolation and YAML merges without decrypting SOPS files.
+Before starting any containers, CI discovers every `docker-compose*.yml` and `compose*.yml` file across `apps/` and runs `docker compose config --quiet` using `.env.ci`. This acts like a compiler check—catching broken YAML anchors, invalid syntax, or missing environment variables across the entire repository without needing real SOPS decryption keys.
+
+---
 
 ### 4. Ephemeral Smoke & Integration Tests *(Runtime Proof)*
-Breaking the three words down makes the concept clear:
-* **Ephemeral (Temporary / Disposable):** The test runs inside a fresh, throwaway virtual machine (like GitHub's `ubuntu-latest` runner) that is created just for your pull request and completely wiped out a few minutes later. Nothing touches your real TerraMaster NAS.
-* **Smoke Tests ("Does it catch fire on startup?"):** Quick, basic checks to prove the containers actually start without crashing—such as verifying `docker compose up` succeeds and hitting Authelia's `/api/health` endpoint to make sure the web server is alive.
-* **Integration Tests ("Do the pieces work together?"):** Checks that verify multiple containers can communicate across your Docker networks as designed—such as confirming Authelia successfully connects to Redis over `authelia-internal`, or running `dig` to prove Blocky DNS actually answers queries on port `53`.
+Think of this stage as a full **"dress rehearsal"** of your homelab on a brand-new, disposable cloud server before any change touches your real TerraMaster NAS.
 
-Specifically, we create temporary `/Volume1/DockerAppsData/` stub directories on the runner and boot core perimeter services to verify:
-* **Auth & Session Store:** Authelia `/api/health` responds cleanly with Redis connected over `authelia-internal`.
-* **DNS Resolution:** Blocky resolves internal rewrites and sinkholes blocked domains on port `53`.
-* **VPN Interface:** WireGuard (`wg-easy`) initializes `wg0` cleanly against the runner kernel.
+Breaking the three words down makes the concept clear:
+* **Ephemeral (Temporary / Disposable):** The test runs inside a fresh, throwaway virtual machine (`ubuntu-latest` on GitHub Actions) created just for your pull request and completely wiped out a few minutes later. Nothing touches your real TerraMaster NAS.
+* **Smoke Tests ("Does it catch fire on startup?"):** Quick, basic checks to prove the containers actually start without crashing—such as verifying `docker compose up -d` succeeds and hitting internal health endpoints.
+* **Integration Tests ("Do the pieces work together?"):** Checks that verify multiple containers can communicate across your Docker networks as designed—such as confirming Authelia connects to Redis over `authelia-internal`, or Traefik connects to `socket-proxy`.
+
+#### How the Runner Builds a "Fake NAS" Environment
+Because a blank Ubuntu VM in GitHub Actions does not have your NAS hard drives, LAN IP address, or SOPS private `age` key, the workflow (`.github/workflows/compose-smoke-tests.yaml`) prepares a safe mock environment first:
+
+1. **Stubbing `/Volume1/` Directories & Permissions:** Creates empty `/Volume1/DockerAppsData/...` folders and copies version-controlled config files into them. Sets strict rootless ownership (`chown 65534:65534` and `chmod 600` on Traefik's `acme.json`) and writable telemetry folders (`chmod 777` for Grafana/Prometheus) so non-root containers don't crash with `permission denied`.
+2. **Replacing Encrypted SOPS Secrets with Dummy Values:** GitHub Actions does not have your private decryption key. The runner swaps encrypted `ENC[...]` strings in `*.enc.env` and `users_database.enc.yml` with dummy 36-character test strings and a dummy admin user so services pass startup validation without exposing real secrets.
+3. **Simulating NAS Networking (`192.168.1.110` & Port `53`):**
+   * Disables Ubuntu's built-in `systemd-resolved` stub listener on port `53` so **Blocky** can bind port `53`.
+   * Adds `192.168.1.110/32` as a temporary loopback IP alias on `lo` so services with explicit NAS LAN IP bindings (**Traefik** on `:8080` / `:8443`) start cleanly.
+   * Pre-creates shared external networks (`proxy`, `monitoring-net`) to avoid circular dependencies between Authelia and Traefik.
+
+#### Staged Boot Order & Live Runtime Verification
+
+```mermaid
+flowchart TD
+    PREP["1. Build Fake NAS Stage<br/>(/Volume1 stubs, dummy SOPS secrets, 192.168.1.110 loopback, free port 53)"]
+    DRY["2. Dry-Run All Compose Files<br/>(docker compose config --quiet)"]
+
+    subgraph S1 ["3. Stage 1: Network Owners"]
+        direction LR
+        SP["socket-proxy<br/>(creates socket-proxy net)"]
+        AUTH["authelia + redis<br/>(creates authelia-internal)"]
+        OBS["prometheus + loki + grafana<br/>(creates observability_default)"]
+    end
+
+    subgraph S2 ["4. Stage 2: Edge & Dependent Stacks"]
+        direction LR
+        TRF["traefik<br/>(attaches to all networks)"]
+        BLK["blocky<br/>(binds port 53)"]
+        MON["monitoring<br/>(event-watcher)"]
+    end
+
+    WAIT["5. Wait 15s for startup & healthchecks"]
+
+    subgraph CHECKS ["6. Live Smoke & Integration Checks"]
+        direction TB
+        C1["✅ Authelia: wget localhost:9091/api/health (verifies Redis link)"]
+        C2["✅ Blocky: dig @127.0.0.1 -p 53 example.com (verifies DNS)"]
+        C3["✅ Prometheus: wget localhost:9090/-/ready"]
+        C4["✅ Grafana: wget localhost:3000/api/health"]
+        C5["✅ Traefik: traefik healthcheck --ping --ping.entryPoint=metrics"]
+    end
+
+    PREP --> DRY --> S1 --> S2 --> WAIT --> CHECKS
+```
+
+If any check fails, the workflow automatically dumps the last 50 lines of container logs from every stack into the GitHub Actions console for fast debugging before destroying the runner.
 
 ---
 
@@ -143,3 +191,4 @@ docker run --rm -v "$(pwd):/project" openpolicyagent/conftest test /project/apps
 | **Rego** | The declarative policy language used inside `policy/*.rego` to write `deny` rules and `test_*` unit tests. |
 | **`input`** | The global variable holding the parsed JSON version of your `docker-compose.yml` during policy evaluation. |
 | **`deny`** | A special Rego rule set; if any `deny` rule triggers, Conftest fails the check and blocks the PR. |
+| **Ephemeral Runner** | A temporary, disposable cloud VM created by GitHub Actions for a single CI run and destroyed immediately afterward. |

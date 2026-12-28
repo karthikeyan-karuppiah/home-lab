@@ -48,6 +48,13 @@ jobs:
   #        (UID 65534) crash if mocked host folders are root-only.
   #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt` folder, `chmod 777`
   #        on telemetry folders, and boot network owners before dependent stacks.
+  #   6. Traefik CLI healthcheck subcommand isolation:
+  #      - Symptom: `404 Not Found` or `ping: missing metrics entry point`
+  #      - Why: `docker exec traefik traefik healthcheck` spawns a new CLI
+  #        process that does not inherit `--entryPoints.metrics.address=:8082`
+  #        from the main Traefik daemon.
+  #      - Fix: Explicitly pass both `--ping.entryPoint=metrics` and
+  #        `--entryPoints.metrics.address=:8082` to `traefik healthcheck`.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -229,8 +236,11 @@ jobs:
           docker exec grafana wget -qO- http://localhost:3000/api/health
 
           # Smoke Check 5: Traefik Healthcheck & Ping Endpoint (port 8082)
+          # WHY: `traefik healthcheck` runs as a standalone CLI process and does
+          # not inherit `--entryPoints.metrics.address=:8082` from the main
+          # Traefik server, so both flags must be passed explicitly.
           echo "Checking Traefik..."
-          docker exec traefik traefik healthcheck --ping --ping.entryPoint=metrics
+          docker exec traefik traefik healthcheck --ping --ping.entryPoint=metrics --entryPoints.metrics.address=:8082
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics

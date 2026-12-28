@@ -133,8 +133,13 @@ services:
       - "--entryPoints.metrics.address=:8082"  # Internal-only metrics port (not published to host)
 
     # --- Container Healthcheck ---
+    # WHY: Running `traefik healthcheck` spawns a separate CLI process that does
+    # NOT inherit CLI flags from the running main Traefik server. Without both
+    # `--ping.entryPoint=metrics` and `--entryPoints.metrics.address=:8082`, the
+    # subcommand defaults to port :8080 (returning 404) or fails with
+    # `ping: missing metrics entry point`.
     healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=metrics"] # --ping.entryPoint=metrics to the healthcheck command so Traefik checks port 8082 instead of 8080
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=metrics", "--entryPoints.metrics.address=:8082"] # --ping.entryPoint=metrics to the healthcheck command so Traefik checks port 8082 instead of 8080
       interval: 30s
       timeout: 5s
       retries: 3
