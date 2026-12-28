@@ -40,11 +40,12 @@ jobs:
   #      - Fix: Disable `systemd-resolved` stub listener to free port 53 for
   #        Blocky, and add `192.168.1.110/32` to `lo` for Traefik port bindings.
   #   4. Encrypted SOPS files in CI:
-  #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user and
-  #        replace `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
+  #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user,
+  #        seed raw `cf_dns_api_token.enc` with a dummy token, and replace
+  #        `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
   #   5. Rootless container UID permissions:
-  #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt/acme.json` and
-  #        `chmod 777` on Grafana/Prometheus/Loki data directories.
+  #      - Fix: `chown 65534:65534` on Traefik's `/Volume1/DockerAppsData/traefik/acme/acme.json`
+  #        and `chmod 777` on Grafana/Prometheus/Loki data directories.
   #   6. Traefik CLI healthcheck subcommand isolation:
   #      - Why: `traefik healthcheck` spawns a separate CLI process that does
   #        not inherit `--entryPoints.metrics.address=:8082` from the daemon.
@@ -74,13 +75,13 @@ jobs:
           set -euo pipefail
 
           # Mock TerraMaster NAS directory layout
-          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,traefik/config,traefik/letsencrypt,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
+          sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,traefik/config,traefik/acme,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
           sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
 
-          # Rootless Traefik (UID/GID 65534) requires ownership and 600 mode on acme.json
-          sudo touch /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
-          sudo chown -R 65534:65534 /Volume1/DockerAppsData/traefik/letsencrypt
-          sudo chmod 600 /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
+          # Rootless Traefik (UID/GID 65534) mounts /Volume1/DockerAppsData/traefik/acme:/etc/traefik/acme:rw
+          sudo touch /Volume1/DockerAppsData/traefik/acme/acme.json
+          sudo chown -R 65534:65534 /Volume1/DockerAppsData/traefik/acme
+          sudo chmod 600 /Volume1/DockerAppsData/traefik/acme/acme.json
 
           # Non-root telemetry containers (Grafana UID 472, Prometheus UID 65534)
           sudo chmod -R 777 /Volume1/DockerAppsData/{grafana,prometheus,loki}
@@ -96,6 +97,9 @@ jobs:
               groups:
                 - admins
           EOF
+
+          # Seed raw Docker secret file mounted at /run/secrets/cf_dns_api_token
+          echo "ci_dummy_cloudflare_dns_api_token_12345" > apps/tnas/infrastructure/network/traefik/cf_dns_api_token.enc
 
           # Copy version-controlled configs into mocked NAS mount paths
           sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
@@ -217,6 +221,9 @@ jobs:
           # -------------------------------------------------------------------
           echo "=== Running End-to-End Traefik Ingress & Security Checks ==="
 
+          echo "=== Traefik Startup Logs ==="
+          docker logs traefik 2>&1 || true
+
           # C1. HTTP -> HTTPS Permanent Redirect (301/308) on port 8080
           REDIRECT_CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "http://${NAS_IP}:8080/")
           echo "HTTP->HTTPS redirect status: ${REDIRECT_CODE}"
@@ -225,14 +232,21 @@ jobs:
             exit 1
           fi
 
-          # C2. Global Middlewares (`request-id` & `secure-headers`) on HTTPS :8443
-          RESPONSE_HEADERS=$(curl -skI -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/")
+          # C2. Global & Router Middlewares on HTTPS :8443 (/dashboard/)
+          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
+          echo "$RESPONSE_HEADERS"
+
           echo "$RESPONSE_HEADERS" | grep -qi "^X-Request-ID:" || {
             echo "Missing X-Request-ID header from Traefik request-id plugin!"
             exit 1
           }
           echo "$RESPONSE_HEADERS" | grep -qi "^Strict-Transport-Security:" || {
             echo "Missing Strict-Transport-Security header from secure-headers middleware!"
+            exit 1
+          }
+          echo "$RESPONSE_HEADERS" | grep -qi "^X-Frame-Options: DENY" || {
+            echo "Missing X-Frame-Options: DENY from secure-headers-strict middleware!"
             exit 1
           }
 
