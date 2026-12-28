@@ -105,12 +105,15 @@ jobs:
           sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
 
           # Generate 36-char dummy secrets (satisfies Authelia >=20 char entropy requirement)
-          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null             | cut -d= -f1             | sort -u             | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
+          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
+            | cut -d= -f1 \
+            | sort -u \
+            | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
 
           # Neutralize SOPS `ENC[...]` ciphertext in `*.enc.env` files on the runner
           find apps -name "*.enc.env" -exec sh -c '
             for f; do
-              sed -i -E "s/^([A-Z0-9_]+)=ENC\[.*/=ci_dummy_secret_value_for_testing_12345/" "$f"
+              sed -i -E "s/^([A-Z0-9_]+)=ENC\[.*/\1=ci_dummy_secret_value_for_testing_12345/" "$f"
             done
           ' sh {} +
 
@@ -125,7 +128,11 @@ jobs:
 
           find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | while IFS= read -r -d '' f; do
             echo "Dry-running $f..."
-            docker compose  --project-directory "$(dirname "$f")"   -f "$f"  --env-file "$PWD/.env.ci"  config --quiet
+            docker compose \
+              --project-directory "$(dirname "$f")" \
+              -f "$f" \
+              --env-file "$PWD/.env.ci" \
+              config --quiet
           done
 
       # -----------------------------------------------------------------------
@@ -147,10 +154,7 @@ jobs:
 
           # Free port 53 from Ubuntu systemd-resolved so Blocky can bind it
           sudo mkdir -p /etc/systemd/resolved.conf.d
-          printf "[Resolve]
-DNS=1.1.1.1 8.8.8.8
-DNSStubListener=no
-" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
+          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
