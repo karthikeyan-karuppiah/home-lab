@@ -27,16 +27,17 @@ jobs:
   #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
   #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
   #   2. Circular & external Docker network dependencies:
-  #      - Symptom: `network proxy declared as external, but could not be found`
-  #      - Why: `authelia` expects `proxy` to exist, while `traefik` expects
-  #        `authelia-internal`, `socket-proxy`, and `monitoring-net` to exist.
-  #      - Fix: Pre-create `proxy` and `monitoring-net` before Stage 1, and
-  #        boot `socket-proxy` and `authelia` before `traefik`.
-  #   3. Host port 53 conflict on Ubuntu:
-  #      - Symptom: `failed to bind host port 0.0.0.0:53: address already in use`
-  #      - Why: Ubuntu's built-in `systemd-resolved` stub listener holds port 53.
-  #      - Fix: Disable `DNSStubListener` and point `/etc/resolv.conf` to
-  #        upstream DNS (`1.1.1.1` / `8.8.8.8`) so Blocky can bind port 53.
+  #      - Symptom: `network observability_default was found but has incorrect label com.docker.compose.network`
+  #      - Why: Stacks that own networks (`socket-proxy`, `authelia`, `observability`)
+  #        must boot before `traefik` so Docker Compose assigns the expected
+  #        ownership labels instead of manually pre-creating them.
+  #      - Fix: Pre-create only `proxy` and `monitoring-net`, and boot
+  #        `socket-proxy`, `authelia`, and `observability` before `traefik`.
+  #   3. Host port 53 & static NAS IP (`192.168.1.110`) on Ubuntu:
+  #      - Symptom: `failed to bind host port` (`0.0.0.0:53` or `192.168.1.110:8080`)
+  #      - Why: Ubuntu's `systemd-resolved` holds port 53, and `192.168.1.110`
+  #        does not exist on the runner.
+  #      - Fix: Disable `DNSStubListener` and add `192.168.1.110/32` to `lo`.
   #   4. Encrypted SOPS files in CI:
   #      - Symptom: `cannot construct !!str ENC[AES... into bool`
   #      - Why: Services cannot parse SOPS ciphertext without the age private key.
@@ -46,7 +47,7 @@ jobs:
   #      - Why: Rootless Traefik (UID 65534), Grafana (UID 472), and Prometheus
   #        (UID 65534) crash if mocked host folders are root-only.
   #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt` folder, `chmod 777`
-  #        on telemetry folders, and boot stacks in 2 stages.
+  #        on telemetry folders, and boot network owners before dependent stacks.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -176,11 +177,10 @@ jobs:
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # WHY: Pre-creates shared/external networks before Stage 1 stacks boot
-          # (`proxy` breaks the circular dependency between Authelia and Traefik;
-          # `socket-proxy` and `authelia-internal` are created by their owning stacks).
+          # WHY: Pre-creates shared networks NOT owned by a single Compose stack
+          # (`socket-proxy`, `authelia_authelia-internal`, and `observability_default`
+          # are omitted here so their owning stacks create them with Compose labels).
           docker network create proxy 2>/dev/null || true
-          docker network create observability_default 2>/dev/null || true
           docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
@@ -189,18 +189,18 @@ jobs:
           # runner lets Docker bind `192.168.1.110:8080` and `:8443` without errors.
           sudo ip addr add 192.168.1.110/32 dev lo 2>/dev/null || true
 
-          # WHY (Stage 1 — Network Owners & Core Perimeter): Socket Proxy and
-          # Authelia boot first so Docker Compose creates `socket-proxy` and
-          # `authelia-internal` with expected labels before Traefik attaches to them.
+          # WHY (Stage 1 — Network Owners): Socket Proxy, Authelia, and
+          # Observability boot first so Docker Compose creates `socket-proxy`,
+          # `authelia_authelia-internal`, and `observability_default` with
+          # expected Compose ownership labels before Traefik attaches to them.
           docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
+          docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
+
+          # WHY (Stage 2 — Edge & Dependent Stacks): Traefik, Blocky, and
+          # Monitoring attach to the networks created in Stage 1.
           docker compose -f "$TRAEFIK_COMPOSE" --env-file "$ENV_FILE" up -d
           docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
-
-          # WHY (Stage 2 — Observability): Prometheus, Grafana, and alerting
-          # services attach to the existing `proxy`, `socket-proxy`, and
-          # `monitoring-net` networks.
-          docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
           if [ -f "$MONITORING_COMPOSE" ]; then
             docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
           fi
@@ -246,7 +246,7 @@ jobs:
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
         run: |
-          for stack in "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$TRAEFIK_COMPOSE" "$BLOCKY_COMPOSE" "$OBSERVABILITY_COMPOSE" "$MONITORING_COMPOSE"; do
+          for stack in "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$OBSERVABILITY_COMPOSE" "$TRAEFIK_COMPOSE" "$BLOCKY_COMPOSE" "$MONITORING_COMPOSE"; do
             if [ -f "$stack" ]; then
               echo "=== Logs for $stack ==="
               docker compose -f "$stack" --env-file "$ENV_FILE" logs --tail=50 || true
