@@ -12,49 +12,44 @@ permissions: {}
 
 jobs:
   # ===========================================================================
-  # Functional Validation — Compose Dry-Run & Smoke Tests
+  # Functional Validation — Compose Dry-Run & End-to-End Smoke Tests
   # ===========================================================================
   # OVERVIEW:
-  #   GitHub Actions runs on a brand-new, blank Ubuntu server that does NOT
-  #   have your TerraMaster NAS folders (/Volume1) or your SOPS/age secret
-  #   decryption keys. This job prepares a safe "dress rehearsal" environment,
-  #   validates all Compose manifests statically, boots your core stacks in
-  #   dependency order, and verifies live health endpoints.
+  #   GitHub Actions runs on an ephemeral Ubuntu VM without your TerraMaster NAS
+  #   volumes (/Volume1), LAN IP (192.168.1.110), or SOPS age private key.
+  #   This job:
+  #     1. Seeds a deterministic mock NAS environment and dummy SOPS secrets.
+  #     2. Validates YAML compilation across every Compose stack in `apps/`.
+  #     3. Boots core infrastructure stacks deterministically using `--wait`.
+  #     4. Asserts zero container crash-loops or unhealthy states.
+  #     5. Runs internal health probes + external end-to-end HTTPS routing,
+  #        security header, X-Request-ID, and Authelia ForwardAuth tests.
   #
   # LESSONS LEARNED & WHY EACH WORKAROUND EXISTS:
   #   1. Multi-file Compose layout:
   #      - Symptom: `no such service: redis`
-  #      - Why: `find | head -n 1` grabbed an unrelated app (e.g., navidrome).
   #      - Fix: Target each stack's exact `docker-compose.yml` path explicitly.
-  #   2. Circular & external Docker network dependencies:
-  #      - Symptom: `network observability_default was found but has incorrect label com.docker.compose.network`
-  #      - Why: Stacks that own networks (`socket-proxy`, `authelia`, `observability`)
-  #        must boot before `traefik` so Docker Compose assigns the expected
-  #        ownership labels instead of manually pre-creating them.
-  #      - Fix: Pre-create only `proxy` and `monitoring-net`, and boot
-  #        `socket-proxy`, `authelia`, and `observability` before `traefik`.
-  #   3. Host port 53 & static NAS IP (`192.168.1.110`) on Ubuntu:
-  #      - Symptom: `failed to bind host port` (`0.0.0.0:53` or `192.168.1.110:8080`)
-  #      - Why: Ubuntu's `systemd-resolved` holds port 53, and `192.168.1.110`
-  #        does not exist on the runner.
-  #      - Fix: Disable `DNSStubListener` and add `192.168.1.110/32` to `lo`.
+  #   2. Docker Compose network ownership labels & circular dependencies:
+  #      - Symptom: `network observability_default was found but has incorrect label`
+  #      - Why: Compose stamps `com.docker.compose.network` on networks it owns.
+  #        Manually pre-creating an owned network strips that label.
+  #      - Fix: Pre-create only shared networks (`proxy`, `monitoring-net`), and
+  #        boot network owners (`socket-proxy`, `authelia`, `observability`)
+  #        before dependent stacks (`traefik`).
+  #   3. Host port 53 & NAS LAN IP (192.168.1.110) on Ubuntu runners:
+  #      - Fix: Disable `systemd-resolved` stub listener to free port 53 for
+  #        Blocky, and add `192.168.1.110/32` to `lo` for Traefik port bindings.
   #   4. Encrypted SOPS files in CI:
-  #      - Symptom: `cannot construct !!str ENC[AES... into bool`
-  #      - Why: Services cannot parse SOPS ciphertext without the age private key.
   #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user and
   #        replace `ENC[...]` values in `*.enc.env` with 36-char dummy strings.
-  #   5. Container UID permissions & startup ordering:
-  #      - Why: Rootless Traefik (UID 65534), Grafana (UID 472), and Prometheus
-  #        (UID 65534) crash if mocked host folders are root-only.
-  #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt` folder, `chmod 777`
-  #        on telemetry folders, and boot network owners before dependent stacks.
+  #   5. Rootless container UID permissions:
+  #      - Fix: `chown 65534:65534` on Traefik's `letsencrypt/acme.json` and
+  #        `chmod 777` on Grafana/Prometheus/Loki data directories.
   #   6. Traefik CLI healthcheck subcommand isolation:
-  #      - Symptom: `404 Not Found` or `ping: missing metrics entry point`
-  #      - Why: `docker exec traefik traefik healthcheck` spawns a new CLI
-  #        process that does not inherit `--entryPoints.metrics.address=:8082`
-  #        from the main Traefik daemon.
-  #      - Fix: Explicitly pass both `--ping.entryPoint=metrics` and
-  #        `--entryPoints.metrics.address=:8082` to `traefik healthcheck`.
+  #      - Why: `traefik healthcheck` spawns a separate CLI process that does
+  #        not inherit `--entryPoints.metrics.address=:8082` from the daemon.
+  #      - Fix: Pass both `--ping.entryPoint=metrics` and
+  #        `--entryPoints.metrics.address=:8082` explicitly.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -78,28 +73,19 @@ jobs:
         run: |
           set -euo pipefail
 
-          # WHY: Production Compose files bind-mount `/Volume1/...` paths from
-          # your TerraMaster NAS. Creating them beforehand stops Docker from
-          # failing on missing config mounts or creating root-owned folders.
+          # Mock TerraMaster NAS directory layout
           sudo mkdir -p /Volume1/DockerAppsData/{authelia/config,authelia/redis,blocky,traefik/config,traefik/letsencrypt,Wireguard,grafana,prometheus/data,loki,ntfy/cache,ntfy/data,navidrome/data}
           sudo mkdir -p /Volume1/homes/ci_user/{songs,renovate/cache}
 
-          # WHY: Rootless Traefik (`user: "65534:65534"`) requires `acme.json`
-          # to be owned by 65534:65534 with strict 600 permissions so it can
-          # read/write certificates without failing startup validation.
+          # Rootless Traefik (UID/GID 65534) requires ownership and 600 mode on acme.json
           sudo touch /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
           sudo chown -R 65534:65534 /Volume1/DockerAppsData/traefik/letsencrypt
           sudo chmod 600 /Volume1/DockerAppsData/traefik/letsencrypt/acme.json
 
-          # WHY: Grafana (UID 472) and Prometheus (UID 65534) run as non-root
-          # users inside their containers and crash with "permission denied"
-          # if their host data directories are owned by root.
+          # Non-root telemetry containers (Grafana UID 472, Prometheus UID 65534)
           sudo chmod -R 777 /Volume1/DockerAppsData/{grafana,prometheus,loki}
 
-          # WHY: `users_database.enc.yml` is encrypted with SOPS (`ENC[AES...]`).
-          # Without your private age key, Authelia tries to read ciphertext as
-          # YAML and crashes. Overwriting it on the runner with a dummy user
-          # lets Authelia pass startup validation safely.
+          # Seed plaintext dummy user database so Authelia passes YAML validation without SOPS key
           cat <<'EOF' > apps/tnas/infrastructure/identity/authelia/config/users_database.enc.yml
           users:
             ci_admin:
@@ -111,35 +97,23 @@ jobs:
                 - admins
           EOF
 
-          # WHY: Copies version-controlled config files into `/Volume1/...` so
-          # Compose manifests that mount from `/Volume1/DockerAppsData` find
-          # real configs instead of empty directories.
+          # Copy version-controlled configs into mocked NAS mount paths
           sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
           sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true
           sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
           sudo cp -r apps/tnas/infrastructure/network/traefik/* /Volume1/DockerAppsData/traefik/ 2>/dev/null || true
           sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
 
-          # WHY: Extracts every secret variable name (`KEY=...`) from all `.env`
-          # templates and assigns a 36-character dummy value in `.env.ci`.
-          # 36 chars is required because Authelia rejects secrets shorter than
-          # 20 characters (JWT, session, and storage encryption keys).
-          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null \
-            | cut -d= -f1 \
-            | sort -u \
-            | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
+          # Generate 36-char dummy secrets (satisfies Authelia >=20 char entropy requirement)
+          find apps -name "*.env*" -exec grep -hE '^[A-Z0-9_]+=' {} + 2>/dev/null             | cut -d= -f1             | sort -u             | awk '{print $1"=ci_dummy_secret_value_for_testing_12345"}' > .env.ci || true
 
-          # WHY: If a Compose file references `*.enc.env` via `env_file:`, Docker
-          # loads those values directly—injecting literal `ENC[AES256_GCM,...]`
-          # strings. Replacing `ENC[...]` with our dummy string on the runner
-          # prevents encrypted strings from breaking app config validation.
+          # Neutralize SOPS `ENC[...]` ciphertext in `*.enc.env` files on the runner
           find apps -name "*.enc.env" -exec sh -c '
             for f; do
-              sed -i -E "s/^([A-Z0-9_]+)=ENC\[.*/\1=ci_dummy_secret_value_for_testing_12345/" "$f"
+              sed -i -E "s/^([A-Z0-9_]+)=ENC\[.*/=ci_dummy_secret_value_for_testing_12345/" "$f"
             done
           ' sh {} +
 
-          # WHY: Guarantees `.env.ci` exists even if no `.env` files are matched.
           touch .env.ci
 
       # -----------------------------------------------------------------------
@@ -149,22 +123,15 @@ jobs:
         run: |
           set -euo pipefail
 
-          # WHY: Renders every Compose file across the repo without starting
-          # containers (`config --quiet`) to catch syntax errors, broken YAML
-          # anchors, or missing env vars across ALL apps.
           find apps -type f \( -name "docker-compose*.yml" -o -name "compose*.yml" \) -print0 | while IFS= read -r -d '' f; do
             echo "Dry-running $f..."
-            docker compose \
-              --project-directory "$(dirname "$f")" \
-              -f "$f" \
-              --env-file "$PWD/.env.ci" \
-              config --quiet
+            docker compose  --project-directory "$(dirname "$f")"   -f "$f"  --env-file "$PWD/.env.ci"  config --quiet
           done
 
       # -----------------------------------------------------------------------
-      # 4. Critical-Path Runtime Smoke & Integration Checks
+      # 4. Deterministic Boot, Stability Assertions & End-to-End Checks
       # -----------------------------------------------------------------------
-      - name: Boot infrastructure stacks & run smoke checks
+      - name: Boot infrastructure stacks & run end-to-end smoke checks
         env:
           ENV_FILE: ${{ github.workspace }}/.env.ci
           TRAEFIK_COMPOSE: apps/tnas/infrastructure/network/traefik/docker-compose.yml
@@ -173,74 +140,107 @@ jobs:
           BLOCKY_COMPOSE: apps/tnas/infrastructure/networksecurity/blocky/docker-compose.yml
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
+          NAS_IP: "192.168.1.110"
+          DOMAIN: "karthikeyan-home-lab.com"
         run: |
           set -euo pipefail
 
-          # WHY: Ubuntu runners bind `127.0.0.53:53` via `systemd-resolved`,
-          # which blocks Blocky from binding host port `0.0.0.0:53`. Disabling
-          # the stub listener frees port 53 while keeping upstream DNS working.
+          # Free port 53 from Ubuntu systemd-resolved so Blocky can bind it
           sudo mkdir -p /etc/systemd/resolved.conf.d
-          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
+          printf "[Resolve]
+DNS=1.1.1.1 8.8.8.8
+DNSStubListener=no
+" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
           sudo systemctl restart systemd-resolved
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 
-          # WHY: Pre-creates shared networks NOT owned by a single Compose stack
-          # (`socket-proxy`, `authelia_authelia-internal`, and `observability_default`
-          # are omitted here so their owning stacks create them with Compose labels).
+          # Pre-create shared networks not owned by a single stack
           docker network create proxy 2>/dev/null || true
           docker network create monitoring-net 2>/dev/null || true
           docker network create monitoring 2>/dev/null || true
 
-          # WHY: Production Compose files bind ports explicitly to the NAS LAN IP
-          # (`192.168.1.110`). Adding it as a temporary loopback alias on the CI
-          # runner lets Docker bind `192.168.1.110:8080` and `:8443` without errors.
-          sudo ip addr add 192.168.1.110/32 dev lo 2>/dev/null || true
+          # Bind NAS static LAN IP to runner loopback interface
+          sudo ip addr add "${NAS_IP}/32" dev lo 2>/dev/null || true
 
-          # WHY (Stage 1 — Network Owners): Socket Proxy, Authelia, and
-          # Observability boot first so Docker Compose creates `socket-proxy`,
-          # `authelia_authelia-internal`, and `observability_default` with
-          # expected Compose ownership labels before Traefik attaches to them.
-          docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d
-          docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d
-          docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d
+          # Stage 1 — Network Owners: Boot stacks that own Compose-labeled networks
+          echo "=== Stage 1: Booting Network Owners ==="
+          docker compose -f "$SOCKET_PROXY_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
+          docker compose -f "$AUTHELIA_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
+          docker compose -f "$OBSERVABILITY_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
 
-          # WHY (Stage 2 — Edge & Dependent Stacks): Traefik, Blocky, and
-          # Monitoring attach to the networks created in Stage 1.
-          docker compose -f "$TRAEFIK_COMPOSE" --env-file "$ENV_FILE" up -d
-          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d
+          # Stage 2 — Edge & Dependent Stacks: Attach to existing networks & wait
+          echo "=== Stage 2: Booting Edge & Dependent Stacks ==="
+          docker compose -f "$TRAEFIK_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
+          docker compose -f "$BLOCKY_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
           if [ -f "$MONITORING_COMPOSE" ]; then
-            docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d
+            docker compose -f "$MONITORING_COMPOSE" --env-file "$ENV_FILE" up -d --wait --wait-timeout 60
           fi
 
-          # WHY: Gives containers 15 seconds to complete database migrations,
-          # download Blocky DNS blocklists, and pass initial healthchecks.
-          sleep 15
+          # -------------------------------------------------------------------
+          # Assertion A: Zero Container Restarts or Unhealthy States
+          # -------------------------------------------------------------------
+          echo "=== Verifying Container Stability & Health ==="
+          docker inspect --format '{{.Name}}: Status={{.State.Status}} Health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} Restarts={{.RestartCount}}' $(docker ps -aq) | while read -r line; do
+            echo "$line"
+            if echo "$line" | grep -qE "Status=(exited|restarting)|Health=unhealthy|Restarts=[^0]"; then
+              echo "Container instability detected: $line"
+              exit 1
+            fi
+          done
 
-          # WHY: Prints running status, ports, and `(healthy)` states in CI logs.
-          docker ps -a
+          # -------------------------------------------------------------------
+          # Assertion B: Service-Level Internal Health Probes
+          # -------------------------------------------------------------------
+          echo "=== Running Internal Service Health Probes ==="
 
-          # Smoke Check 1: Authelia HTTP health & Redis connectivity
-          echo "Checking Authelia..."
+          echo "[1/5] Checking Authelia & Redis session store..."
           docker exec authelia wget -qO- http://localhost:9091/api/health
 
-          # Smoke Check 2: Blocky DNS resolution on port 53
-          echo "Checking Blocky DNS..."
-          dig @127.0.0.1 -p 53 example.com +short
+          echo "[2/5] Checking Blocky DNS resolution on port 53..."
+          dig @127.0.0.1 -p 53 example.com +short | grep -qE '^[0-9]+\.'
 
-          # Smoke Check 3: Prometheus readiness endpoint
-          echo "Checking Prometheus..."
+          echo "[3/5] Checking Prometheus readiness..."
           docker exec prometheus wget -qO- http://localhost:9090/-/ready
 
-          # Smoke Check 4: Grafana HTTP API health
-          echo "Checking Grafana..."
+          echo "[4/5] Checking Grafana API health..."
           docker exec grafana wget -qO- http://localhost:3000/api/health
 
-          # Smoke Check 5: Traefik Healthcheck & Ping Endpoint (port 8082)
-          # WHY: `traefik healthcheck` runs as a standalone CLI process and does
-          # not inherit `--entryPoints.metrics.address=:8082` from the main
-          # Traefik server, so both flags must be passed explicitly.
-          echo "Checking Traefik..."
+          echo "[5/5] Checking Traefik internal metrics/ping entrypoint (port 8082)..."
           docker exec traefik traefik healthcheck --ping --ping.entryPoint=metrics --entryPoints.metrics.address=:8082
+
+          # -------------------------------------------------------------------
+          # Assertion C: End-to-End Edge Routing, Middlewares & ForwardAuth
+          # -------------------------------------------------------------------
+          echo "=== Running End-to-End Traefik Ingress & Security Checks ==="
+
+          # C1. HTTP -> HTTPS Permanent Redirect (301/308) on port 8080
+          REDIRECT_CODE=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "http://${NAS_IP}:8080/")
+          echo "HTTP->HTTPS redirect status: ${REDIRECT_CODE}"
+          if [[ "$REDIRECT_CODE" != "301" && "$REDIRECT_CODE" != "308" ]]; then
+            echo "Expected 301/308 redirect from HTTP :8080, got ${REDIRECT_CODE}"
+            exit 1
+          fi
+
+          # C2. Global Middlewares (`request-id` & `secure-headers`) on HTTPS :8443
+          RESPONSE_HEADERS=$(curl -skI -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/")
+          echo "$RESPONSE_HEADERS" | grep -qi "^X-Request-ID:" || {
+            echo "Missing X-Request-ID header from Traefik request-id plugin!"
+            exit 1
+          }
+          echo "$RESPONSE_HEADERS" | grep -qi "^Strict-Transport-Security:" || {
+            echo "Missing Strict-Transport-Security header from secure-headers middleware!"
+            exit 1
+          }
+
+          # C3. Authelia ForwardAuth Enforcement on Protected Traefik Dashboard
+          AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          echo "Unauthenticated Traefik dashboard status: ${AUTH_STATUS}"
+          if [[ "$AUTH_STATUS" != "302" && "$AUTH_STATUS" != "401" && "$AUTH_STATUS" != "403" ]]; then
+            echo "Security Regression: Protected dashboard returned ${AUTH_STATUS} instead of ForwardAuth redirect/deny!"
+            exit 1
+          fi
+
+          echo "All deterministic health, stability, and end-to-end edge security checks passed!"
 
       # -----------------------------------------------------------------------
       # 5. Failure Diagnostics
@@ -256,6 +256,7 @@ jobs:
           OBSERVABILITY_COMPOSE: apps/tnas/infrastructure/telemetry/observability/docker-compose.yml
           MONITORING_COMPOSE: apps/tnas/infrastructure/telemetry/observability/monitoring/docker-compose.yml
         run: |
+          docker ps -a || true
           for stack in "$SOCKET_PROXY_COMPOSE" "$AUTHELIA_COMPOSE" "$OBSERVABILITY_COMPOSE" "$TRAEFIK_COMPOSE" "$BLOCKY_COMPOSE" "$MONITORING_COMPOSE"; do
             if [ -f "$stack" ]; then
               echo "=== Logs for $stack ==="
