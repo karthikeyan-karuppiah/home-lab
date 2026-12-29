@@ -267,9 +267,9 @@ jobs:
             exit 1
           fi
 
-          # C2. Global & Router Middlewares on HTTPS :8443 (/dashboard/)
-          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
-          echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
+          # C2. Global & Strict Security Headers on HTTPS :8443 (auth.${DOMAIN}/api/health)
+          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null --resolve "auth.${DOMAIN}:8443:${NAS_IP}" "https://auth.${DOMAIN}:8443/api/health")
+          echo "=== Traefik HTTPS Response Headers (auth.${DOMAIN}/api/health) ==="
           echo "$RESPONSE_HEADERS"
 
           echo "$RESPONSE_HEADERS" | grep -qi "^X-Request-ID:" || {
@@ -277,7 +277,7 @@ jobs:
             exit 1
           }
           echo "$RESPONSE_HEADERS" | grep -qi "^Strict-Transport-Security:" || {
-            echo "Missing Strict-Transport-Security header from secure-headers middleware!"
+            echo "Missing Strict-Transport-Security header from secure-headers-strict middleware!"
             exit 1
           }
           echo "$RESPONSE_HEADERS" | grep -qi "^X-Frame-Options: DENY" || {
@@ -285,13 +285,21 @@ jobs:
             exit 1
           }
 
-          # C3. Authelia ForwardAuth Enforcement on Protected Traefik Dashboard
-          AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
-          echo "Unauthenticated Traefik dashboard status: ${AUTH_STATUS}"
-          if [[ "$AUTH_STATUS" != "302" && "$AUTH_STATUS" != "401" && "$AUTH_STATUS" != "403" ]]; then
-            echo "Security Regression: Protected dashboard returned ${AUTH_STATUS} instead of ForwardAuth redirect/deny!"
+          # C3. Authelia ForwardAuth Enforcement & Strict Framing on Protected Traefik Dashboard
+          DASH_HEADERS=$(curl -sk -D - -o /dev/null --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
+          echo "=== Protected Traefik Dashboard Response Headers (/dashboard/) ==="
+          echo "$DASH_HEADERS"
+
+          DASH_STATUS=$(printf '%s\n' "$DASH_HEADERS" | awk 'toupper($1) ~ /^HTTP\// {code=$2} END {print code}')
+          echo "Unauthenticated Traefik dashboard status: ${DASH_STATUS}"
+          if [[ "$DASH_STATUS" != "302" && "$DASH_STATUS" != "401" && "$DASH_STATUS" != "403" ]]; then
+            echo "Security Regression: Protected dashboard returned ${DASH_STATUS} instead of ForwardAuth redirect/deny!"
             exit 1
           fi
+          echo "$DASH_HEADERS" | grep -qi "^X-Frame-Options: DENY" || {
+            echo "Missing X-Frame-Options: DENY on protected Traefik dashboard!"
+            exit 1
+          }
 
           echo "All deterministic health, stability, and end-to-end edge security checks passed!"
 

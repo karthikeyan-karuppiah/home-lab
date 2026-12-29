@@ -54,8 +54,6 @@ http:
         browserXssFilter: true                             # Set X-XSS-Protection: 1; mode=block
         referrerPolicy: "strict-origin-when-cross-origin"  # Send full URL on same-origin, only origin on cross-origin
         permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
-        customResponseHeaders:
-          Strict-Transport-Security: "max-age=31536000; includeSubDomains; preload"
 
     # --------------------------------------------------------------------------
     # 4. Strict Security Headers (Per-Router Override for High-Security UIs)
@@ -73,8 +71,6 @@ http:
         browserXssFilter: true
         referrerPolicy: "strict-origin-when-cross-origin"
         permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
-        customResponseHeaders:
-          Strict-Transport-Security: "max-age=31536000; includeSubDomains; preload"
           X-Frame-Options: "DENY"                          # Overwrite upstream/ForwardAuth SAMEORIGIN headers
 
 # ==============================================================================
