@@ -301,6 +301,56 @@ jobs:
             exit 1
           }
 
+          # C4. X-Request-ID Client Correlation Preservation
+          CUSTOM_REQ_ID="ci-case-study-trace-0001"
+          ECHOED_ID=$(curl -sk -D - -o /dev/null -H "X-Request-ID: ${CUSTOM_REQ_ID}" --resolve "auth.${DOMAIN}:8443:${NAS_IP}" "https://auth.${DOMAIN}:8443/api/health" | awk -F': ' 'tolower($1)=="x-request-id"{gsub(/\r/,"",$2); print $2}')
+          echo "Preserved X-Request-ID: ${ECHOED_ID}"
+          if [[ "$ECHOED_ID" != "$CUSTOM_REQ_ID" ]]; then
+            echo "Regression: Traefik overwrote client X-Request-ID (expected ${CUSTOM_REQ_ID}, got ${ECHOED_ID})!"
+            exit 1
+          fi
+
+          # C5. Header Aliasing Spoofing Defense (rejects X_Auth_User & X.Auth.User with 400 Bad Request)
+          for SPOOFED_HEADER in "X_Auth_User: admin" "X.Auth.User: admin" "Remote_User: admin"; do
+            ALIAS_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" -H "${SPOOFED_HEADER}" --resolve "auth.${DOMAIN}:8443:${NAS_IP}" "https://auth.${DOMAIN}:8443/api/health")
+            echo "Header aliasing probe (${SPOOFED_HEADER}) status: ${ALIAS_STATUS}"
+            if [[ "$ALIAS_STATUS" != "400" ]]; then
+              echo "Security Regression: Aliased header '${SPOOFED_HEADER}' was not rejected with 400 (got ${ALIAS_STATUS})!"
+              exit 1
+            fi
+          done
+
+          # C6. Multi-Service ForwardAuth Enforcement Sweep across Protected Apps
+          for SUBDOMAIN in traefik grafana prometheus; do
+            APP_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" --resolve "${SUBDOMAIN}.${DOMAIN}:8443:${NAS_IP}" "https://${SUBDOMAIN}.${DOMAIN}:8443/")
+            echo "Unauthenticated ${SUBDOMAIN}.${DOMAIN} status: ${APP_STATUS}"
+            if [[ "$APP_STATUS" != "302" && "$APP_STATUS" != "401" && "$APP_STATUS" != "403" ]]; then
+              echo "Security Regression: ${SUBDOMAIN}.${DOMAIN} returned ${APP_STATUS} instead of ForwardAuth redirect/deny!"
+              exit 1
+            fi
+          done
+
+          # C7. Strict TLS 1.3 & SNI Enforcement (TLS 1.2 & mismatched SNI must fail handshake)
+          if openssl s_client -connect "${NAS_IP}:8443" -servername "auth.${DOMAIN}" -tls1_2 </dev/null >/dev/null 2>&1; then
+            echo "Security Regression: Traefik accepted deprecated TLS 1.2 connection!"
+            exit 1
+          fi
+          if openssl s_client -connect "${NAS_IP}:8443" -servername "example.com" -tls1_3 </dev/null >/dev/null 2>&1; then
+            echo "Security Regression: Traefik accepted TLS handshake with invalid SNI (sniStrict violated)!"
+            exit 1
+          fi
+          echo "TLS 1.2 and invalid SNI properly rejected; TLS 1.3 + sniStrict enforced."
+
+          # C8. Path Traversal & Internal API Endpoint Lockdown
+          for MALICIOUS_PATH in "/public/../dashboard/" "/%2e%2e/dashboard/" "/api/rawdata"; do
+            TRAV_STATUS=$(curl -sk --path-as-is -o /dev/null -w "%{http_code}" --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443${MALICIOUS_PATH}")
+            echo "Adversarial path probe (${MALICIOUS_PATH}) status: ${TRAV_STATUS}"
+            if [[ "$TRAV_STATUS" == "200" ]]; then
+              echo "Security Regression: Adversarial path '${MALICIOUS_PATH}' returned 200 OK!"
+              exit 1
+            fi
+          done
+
           echo "All deterministic health, stability, and end-to-end edge security checks passed!"
 
       # -----------------------------------------------------------------------

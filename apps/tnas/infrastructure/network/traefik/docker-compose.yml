@@ -73,6 +73,7 @@ services:
       # --- Core & Dashboard ---
       - "--global.checkNewVersion=false"
       - "--global.sendAnonymousUsage=false"
+      - "--core.strictTLSOptions=true"
       - "--api.dashboard=true"       # Enable the web UI (exposed securely via router labels below)
       - "--api.insecure=false"       # Never expose the dashboard on an unauthenticated port
 
@@ -86,19 +87,21 @@ services:
 
       # --- Entrypoints (HTTP -> HTTPS Redirect) ---
       - "--entryPoints.web.address=:8080"
+      - "--entryPoints.web.http.aliasHeadersStrategy=reject"
       - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
       - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
       - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
 
       # --- Entrypoints (HTTPS, Wildcard ACME TLS & Default Middlewares) ---
       - "--entryPoints.websecure.address=:8443"
+      - "--entryPoints.websecure.http.aliasHeadersStrategy=reject"
       - "--entryPoints.websecure.http.tls=true"
       - "--entryPoints.websecure.http.tls.options=modern@file"
       - "--entryPoints.websecure.http.tls.certResolver=cloudflare"
       - "--entryPoints.websecure.http.tls.domains[0].main=karthikeyan-home-lab.com"
       - "--entryPoints.websecure.http.tls.domains[0].sans=*.karthikeyan-home-lab.com"
       # Chain: 1. Generate/Preserve X-Request-ID -> 2. Apply Security Headers
-      - "--entryPoints.websecure.http.middlewares=request-id@file"
+      - "--entryPoints.websecure.http.middlewares=request-id@file,secure-headers@file"
 
       # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
       - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
@@ -130,7 +133,8 @@ services:
       - "--metrics.prometheus.addEntryPointsLabels=true"
       - "--metrics.prometheus.addServicesLabels=true"
       - "--metrics.prometheus.entryPoint=metrics"
-      - "--entryPoints.metrics.address=:8082"  # Internal-only metrics port (not published to host)
+      - "--entryPoints.metrics.address=:8082"
+      - "--entryPoints.metrics.http.aliasHeadersStrategy=reject"
 
       # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
       - "--certificatesresolvers.cloudflare.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"

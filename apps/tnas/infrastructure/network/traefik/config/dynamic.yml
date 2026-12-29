@@ -31,6 +31,7 @@ http:
       forwardAuth:
         # Internal Authelia ForwardAuth endpoint (reachable via 'authelia_authelia-internal' network)
         address: "http://authelia:9091/api/authz/forward-auth"
+        maxResponseBodySize: 1048576
         trustForwardHeader: true      # Pass original X-Forwarded-* headers (Host, Proto, For, URI) to Authelia
         authResponseHeaders:          # Identity headers copied from Authelia's 200 OK response to the backend app
           - "Remote-User"
@@ -82,4 +83,8 @@ tls:
     # Referenced by '--entryPoints.websecure.http.tls.options=modern@file'
     modern:
       minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and below)
-      sniStrict: true                 # Reject TLS handshakes that don't match a configured certificate hostname
+      sniStrict: true
+      curvePreferences:
+        - "X25519MLKEM768"
+        - "SecP256r1MLKEM768"
+        - "SecP384r1MLKEM1024"
