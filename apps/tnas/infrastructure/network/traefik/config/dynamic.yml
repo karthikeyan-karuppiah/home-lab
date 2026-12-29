@@ -71,6 +71,7 @@ http:
         browserXssFilter: true
         referrerPolicy: "strict-origin-when-cross-origin"
         permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+        customResponseHeaders:
           X-Frame-Options: "DENY"                          # Overwrite upstream/ForwardAuth SAMEORIGIN headers
 
 # ==============================================================================
