@@ -73,7 +73,7 @@ services:
       # --- Core & Dashboard ---
       - "--global.checkNewVersion=false"
       - "--global.sendAnonymousUsage=false"
-      - "--core.strictTLSOptions=true"
+      - "--core.strictTLSOptions=true"  # [SEC-HARDENING: C7] Fail closed on conflicting TLS options
       - "--api.dashboard=true"       # Enable the web UI (exposed securely via router labels below)
       - "--api.insecure=false"       # Never expose the dashboard on an unauthenticated port
 
@@ -87,14 +87,14 @@ services:
 
       # --- Entrypoints (HTTP -> HTTPS Redirect) ---
       - "--entryPoints.web.address=:8080"
-      - "--entryPoints.web.http.aliasHeadersStrategy=reject"
+      - "--entryPoints.web.http.aliasHeadersStrategy=reject"  # [SEC-HARDENING: C5] Block header-aliasing spoofing (400)
       - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
       - "--entryPoints.web.http.redirections.entryPoint.scheme=https"
       - "--entryPoints.web.http.redirections.entryPoint.permanent=true"
 
       # --- Entrypoints (HTTPS, Wildcard ACME TLS & Default Middlewares) ---
       - "--entryPoints.websecure.address=:8443"
-      - "--entryPoints.websecure.http.aliasHeadersStrategy=reject"
+      - "--entryPoints.websecure.http.aliasHeadersStrategy=reject"  # [SEC-HARDENING: C5] Block header-aliasing spoofing (400)
       - "--entryPoints.websecure.http.tls=true"
       - "--entryPoints.websecure.http.tls.options=modern@file"
       - "--entryPoints.websecure.http.tls.certResolver=cloudflare"
@@ -134,7 +134,7 @@ services:
       - "--metrics.prometheus.addServicesLabels=true"
       - "--metrics.prometheus.entryPoint=metrics"
       - "--entryPoints.metrics.address=:8082"
-      - "--entryPoints.metrics.http.aliasHeadersStrategy=reject"
+      - "--entryPoints.metrics.http.aliasHeadersStrategy=reject"  # [SEC-HARDENING: C5] Block header-aliasing spoofing on metrics plane
 
       # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
       - "--certificatesresolvers.cloudflare.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
