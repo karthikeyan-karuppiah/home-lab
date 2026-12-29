@@ -48,6 +48,7 @@ http:
         stsSeconds: 31536000                               # Enforce HTTPS via HSTS for 1 year
         stsIncludeSubdomains: true                         # Apply HSTS policy to *.karthikeyan-home-lab.com
         stsPreload: true                                   # Allow domain inclusion in HSTS preload lists
+        forceSTSHeader: true                               # Ensure HSTS is emitted on ForwardAuth 302 redirects
         customFrameOptionsValue: "SAMEORIGIN"              # Allow same-origin framing while blocking external clickjacking
         contentTypeNosniff: true                           # Set X-Content-Type-Options: nosniff
         browserXssFilter: true                             # Set X-XSS-Protection: 1; mode=block
@@ -64,6 +65,7 @@ http:
         stsSeconds: 31536000
         stsIncludeSubdomains: true
         stsPreload: true
+        forceSTSHeader: true                               # Ensure HSTS is emitted on ForwardAuth 302 redirects
         frameDeny: true                                    # Set X-Frame-Options: DENY
         contentTypeNosniff: true
         browserXssFilter: true
