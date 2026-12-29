@@ -80,6 +80,16 @@ http:
 # ==============================================================================
 tls:
   options:
+    # Override Traefik's built-in 'default' TLS profile so unmatched SNI handshakes
+    # also enforce TLS 1.3, post-quantum key exchange, and sniStrict: true.
+    default:
+      minVersion: "VersionTLS13"
+      sniStrict: true
+      curvePreferences:
+        - "X25519MLKEM768"
+        - "SecP256r1MLKEM768"
+        - "SecP384r1MLKEM1024"
+
     # Referenced by '--entryPoints.websecure.http.tls.options=modern@file'
     modern:
       minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and below)
