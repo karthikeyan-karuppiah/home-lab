@@ -51,6 +51,12 @@ jobs:
   #        not inherit `--entryPoints.metrics.address=:8082` from the daemon.
   #      - Fix: Pass both `--ping.entryPoint=metrics` and
   #        `--entryPoints.metrics.address=:8082` explicitly.
+  #   7. Traefik SNI strictness & Let's Encrypt staging in CI:
+  #      - Why: Dummy Cloudflare tokens cannot solve DNS-01 challenges, leaving
+  #        Traefik with its fallback cert which fails `sniStrict: true` (421).
+  #      - Fix: Point `ACME_CA_SERVER` to Let's Encrypt staging, generate a
+  #        self-signed `*.karthikeyan-home-lab.com` cert in CI, and use
+  #        `curl --resolve` so TLS SNI sends the real hostname.
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
     runs-on: ubuntu-latest
@@ -106,6 +112,17 @@ jobs:
           sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true
           sudo cp apps/tnas/infrastructure/networksecurity/blocky/config.yml /Volume1/DockerAppsData/blocky/ 2>/dev/null || true
           sudo cp -r apps/tnas/infrastructure/network/traefik/* /Volume1/DockerAppsData/traefik/ 2>/dev/null || true
+
+          # Generate temporary self-signed wildcard cert for CI SNI validation
+          sudo openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout /Volume1/DockerAppsData/traefik/acme/ci-wildcard.key \
+            -out /Volume1/DockerAppsData/traefik/acme/ci-wildcard.crt \
+            -subj "/CN=*.karthikeyan-home-lab.com" \
+            -addext "subjectAltName=DNS:karthikeyan-home-lab.com,DNS:*.karthikeyan-home-lab.com"
+          sudo chown 65534:65534 /Volume1/DockerAppsData/traefik/acme/ci-wildcard.crt /Volume1/DockerAppsData/traefik/acme/ci-wildcard.key
+          sudo chmod 600 /Volume1/DockerAppsData/traefik/acme/ci-wildcard.key
+          printf '\n  certificates:\n    - certFile: /etc/traefik/acme/ci-wildcard.crt\n      keyFile: /etc/traefik/acme/ci-wildcard.key\n' | sudo tee -a /Volume1/DockerAppsData/traefik/config/dynamic.yml >/dev/null
+
           sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
 
           # Generate 36-char dummy secrets (satisfies Authelia >=20 char entropy requirement)
@@ -142,7 +159,6 @@ jobs:
               --env-file "$PWD/.env.ci" \
               config --quiet
           done
-
       # -----------------------------------------------------------------------
       # 4. Deterministic Boot, Stability Assertions & End-to-End Checks
       # -----------------------------------------------------------------------
@@ -237,7 +253,7 @@ jobs:
           fi
 
           # C2. Global & Router Middlewares on HTTPS :8443 (/dashboard/)
-          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
           echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
           echo "$RESPONSE_HEADERS"
 
@@ -255,7 +271,7 @@ jobs:
           }
 
           # C3. Authelia ForwardAuth Enforcement on Protected Traefik Dashboard
-          AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" -H "Host: traefik.${DOMAIN}" "https://${NAS_IP}:8443/dashboard/")
+          AUTH_STATUS=$(curl -sk -o /dev/null -w "%{http_code}" --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
           echo "Unauthenticated Traefik dashboard status: ${AUTH_STATUS}"
           if [[ "$AUTH_STATUS" != "302" && "$AUTH_STATUS" != "401" && "$AUTH_STATUS" != "403" ]]; then
             echo "Security Regression: Protected dashboard returned ${AUTH_STATUS} instead of ForwardAuth redirect/deny!"
