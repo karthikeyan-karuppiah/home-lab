@@ -190,8 +190,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Free port 53 from Ubuntu systemd-resolved (including 127.0.0.54 stub) so Blocky can bind it
-          sudo systemctl stop systemd-resolved
+          # Free port 53 completely on the Ubuntu runner so Blocky can bind 0.0.0.0:53
+          sudo ss -tulpn | grep ':53' || true
+          sudo systemctl disable --now systemd-resolved || true
+          sudo fuser -k 53/udp 53/tcp 2>/dev/null || true
           sudo rm -f /etc/resolv.conf
           printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee /etc/resolv.conf >/dev/null
 
