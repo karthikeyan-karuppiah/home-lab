@@ -37,7 +37,7 @@ jobs:
   #        boot network owners (`socket-proxy`, `authelia`, `observability`)
   #        before dependent stacks (`traefik`).
   #   3. Host port 53 & NAS LAN IP (192.168.1.110) on Ubuntu runners:
-  #      - Fix: Disable `systemd-resolved` stub listener to free port 53 for
+  #      - Fix: Stop `systemd-resolved` and set static `/etc/resolv.conf` to free port 53 for
   #        Blocky, and add `192.168.1.110/32` to `lo` for Traefik port bindings.
   #   4. Encrypted SOPS files in CI:
   #      - Fix: Replace `users_database.enc.yml` with a dummy plaintext user,
@@ -190,11 +190,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Free port 53 from Ubuntu systemd-resolved so Blocky can bind it
-          sudo mkdir -p /etc/systemd/resolved.conf.d
-          printf "[Resolve]\nDNS=1.1.1.1 8.8.8.8\nDNSStubListener=no\n" | sudo tee /etc/systemd/resolved.conf.d/no-stub.conf >/dev/null
-          sudo systemctl restart systemd-resolved
-          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+          # Free port 53 from Ubuntu systemd-resolved (including 127.0.0.54 stub) so Blocky can bind it
+          sudo systemctl stop systemd-resolved
+          sudo rm -f /etc/resolv.conf
+          printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" | sudo tee /etc/resolv.conf >/dev/null
 
           # Pre-create shared networks not owned by a single stack
           docker network create proxy 2>/dev/null || true
