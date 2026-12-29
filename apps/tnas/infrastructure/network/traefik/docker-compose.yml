@@ -168,7 +168,7 @@ services:
       traefik.http.routers.traefik-dashboard.rule: "Host(`traefik.karthikeyan-home-lab.com`)"
       traefik.http.routers.traefik-dashboard.entrypoints: "websecure"
       traefik.http.routers.traefik-dashboard.service: "api@internal"
-      traefik.http.routers.traefik-dashboard.middlewares: "secure-headers-strict@file,authelia@file"
+      traefik.http.routers.traefik-dashboard.middlewares: "authelia@file,secure-headers-strict@file"
 
 # ==============================================================================
 # Top-Level Secrets & External Networks
