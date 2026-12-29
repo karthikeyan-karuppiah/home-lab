@@ -98,7 +98,7 @@ services:
       - "--entryPoints.websecure.http.tls.domains[0].main=karthikeyan-home-lab.com"
       - "--entryPoints.websecure.http.tls.domains[0].sans=*.karthikeyan-home-lab.com"
       # Chain: 1. Generate/Preserve X-Request-ID -> 2. Apply Security Headers
-      - "--entryPoints.websecure.http.middlewares=request-id@file,secure-headers@file"
+      - "--entryPoints.websecure.http.middlewares=request-id@file"
 
       # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
       - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"

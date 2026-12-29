@@ -62,14 +62,14 @@ jobs:
   #        register it as `tls.certificates` + `tls.stores.default.defaultCertificate`
   #        in `apps/tnas/infrastructure/network/traefik/config/ci-certs.yml`, and use
   #        `curl --resolve` so TLS SNI sends the target hostname.
-  #   8. Middleware execution order with ForwardAuth (`authelia@file`):
-  #      - Why: Authelia's 302 login redirect response includes its own
-  #        `X-Frame-Options: SAMEORIGIN` header. Placing `secure-headers-strict@file`
-  #        before `authelia@file` caused Authelia's response header to overwrite
-  #        `X-Frame-Options: DENY`.
-  #      - Fix: Chain `authelia@file` BEFORE `secure-headers-strict@file` on
-  #        protected admin routers so `secure-headers-strict@file` wraps the
-  #        outgoing response last and enforces `X-Frame-Options: DENY`.
+  #   8. Entrypoint vs. router security headers & ForwardAuth header precedence:
+  #      - Why: Attaching `secure-headers@file` (`SAMEORIGIN`) on the `websecure`
+  #        entrypoint wraps outside all router middlewares and overwrites
+  #        `secure-headers-strict@file` (`DENY`). Additionally, Authelia's 302
+  #        redirect sends `X-Frame-Options: SAMEORIGIN`.
+  #      - Fix: Keep only `request-id@file` on `websecure`, apply `secure-headers`
+  #        or `secure-headers-strict` per router AFTER `authelia@file`, and set
+  #        `customResponseHeaders.X-Frame-Options: DENY` in `secure-headers-strict`.
 
   smoke-test:
     name: Compose Dry-Run & Smoke Tests

@@ -80,7 +80,7 @@ services:
             traefik.docker.network: "proxy"
             traefik.http.routers.wg-easy.rule: "Host(`wg.karthikeyan-home-lab.com`)"
             traefik.http.routers.wg-easy.entrypoints: "websecure"
-            traefik.http.routers.wg-easy.middlewares: "secure-headers-strict@file,authelia@file"
+            traefik.http.routers.wg-easy.middlewares: "authelia@file,secure-headers-strict@file"
             traefik.http.services.wg-easy.loadbalancer.server.port: "51821"
 
 secrets:

@@ -69,7 +69,7 @@ services:
       traefik.docker.network: "proxy"
       traefik.http.routers.prometheus.rule: "Host(`prometheus.karthikeyan-home-lab.com`)"
       traefik.http.routers.prometheus.entrypoints: "websecure"
-      traefik.http.routers.prometheus.middlewares: "secure-headers-strict@file,authelia@file"
+      traefik.http.routers.prometheus.middlewares: "authelia@file,secure-headers-strict@file"
       traefik.http.services.prometheus.loadbalancer.server.port: "9090"
 
 
@@ -149,7 +149,7 @@ services:
       traefik.docker.network: "proxy"
       traefik.http.routers.grafana.rule: "Host(`grafana.karthikeyan-home-lab.com`)"
       traefik.http.routers.grafana.entrypoints: "websecure"
-      traefik.http.routers.grafana.middlewares: "authelia@file"
+      traefik.http.routers.grafana.middlewares: "authelia@file,secure-headers@file"
       traefik.http.services.grafana.loadbalancer.server.port: "3000"
 
     configs:
