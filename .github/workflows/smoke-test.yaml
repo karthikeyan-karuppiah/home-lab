@@ -51,15 +51,14 @@ jobs:
   #        not inherit `--entryPoints.metrics.address=:8082` from the daemon.
   #      - Fix: Pass both `--ping.entryPoint=metrics` and
   #        `--entryPoints.metrics.address=:8082` explicitly.
-  #   7. Traefik SNI strictness & Let's Encrypt staging in CI:
-  #      - Why: Dummy Cloudflare tokens cannot solve DNS-01 challenges, leaving
-  #        Traefik with its fallback cert which fails `sniStrict: true` (421).
-  #        Appending `certificates:` to `dynamic.yml` also fails because YAML
-  #        does not merge duplicate top-level `tls:` keys across sections.
+  #   7. Traefik SNI strictness, default TLS store & Let's Encrypt staging in CI:
+  #      - Why: Dummy Cloudflare tokens cannot solve DNS-01 challenges, so
+  #        routers with `certresolver=cloudflare` fall back to the `default` TLS
+  #        store (`TRAEFIK DEFAULT CERT`), failing `sniStrict: true` (421 / curl 35).
   #      - Fix: Point `ACME_CA_SERVER` to Let's Encrypt staging, generate a
-  #        self-signed `*.karthikeyan-home-lab.com` cert in CI, register it via
-  #        a standalone `config/ci-certs.yml` file (auto-merged by Traefik's
-  #        directory provider), and use `curl --resolve` for real TLS SNI.
+  #        self-signed `*.karthikeyan-home-lab.com` cert in CI, register it as
+  #        both `tls.certificates` and `tls.stores.default.defaultCertificate` in
+  #        a standalone `config/ci-certs.yml`, and use `curl --resolve` for SNI.
 
   smoke-test:
     name: Compose Dry-Run & Smoke Tests
@@ -125,7 +124,7 @@ jobs:
             -addext "subjectAltName=DNS:karthikeyan-home-lab.com,DNS:*.karthikeyan-home-lab.com"
           sudo chown 65534:65534 /Volume1/DockerAppsData/traefik/acme/ci-wildcard.crt /Volume1/DockerAppsData/traefik/acme/ci-wildcard.key
           sudo chmod 600 /Volume1/DockerAppsData/traefik/acme/ci-wildcard.key
-          printf 'tls:\n  certificates:\n    - certFile: /etc/traefik/acme/ci-wildcard.crt\n      keyFile: /etc/traefik/acme/ci-wildcard.key\n' | sudo tee /Volume1/DockerAppsData/traefik/config/ci-certs.yml >/dev/null
+          printf 'tls:\n  certificates:\n    - certFile: /etc/traefik/acme/ci-wildcard.crt\n      keyFile: /etc/traefik/acme/ci-wildcard.key\n  stores:\n    default:\n      defaultCertificate:\n        certFile: /etc/traefik/acme/ci-wildcard.crt\n        keyFile: /etc/traefik/acme/ci-wildcard.key\n' | sudo tee /Volume1/DockerAppsData/traefik/config/ci-certs.yml >/dev/null
 
           sudo cp -r apps/tnas/infrastructure/telemetry/observability/*.y*ml /Volume1/DockerAppsData/prometheus/ 2>/dev/null || true
 
@@ -257,7 +256,7 @@ jobs:
           fi
 
           # C2. Global & Router Middlewares on HTTPS :8443 (/dashboard/)
-          RESPONSE_HEADERS=$(curl -sk -D - -o /dev/null --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
+          RESPONSE_HEADERS=$(curl -skv -D - -o /dev/null --resolve "traefik.${DOMAIN}:8443:${NAS_IP}" "https://traefik.${DOMAIN}:8443/dashboard/")
           echo "=== Traefik HTTPS Response Headers (/dashboard/) ==="
           echo "$RESPONSE_HEADERS"
 
