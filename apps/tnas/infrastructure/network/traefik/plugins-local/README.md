@@ -3,7 +3,7 @@
 ## Overview
 Think of **`X-Request-ID`** as a **package tracking number** stamped onto every single browser click the instant it enters your TerraMaster NAS.
 
-When you open an app like Grafana (`https://karthikeyan-home-lab.com`), that single click triggers multiple containers in less than a second (Traefik → Authelia → Grafana). Without a shared tracking ID, your logs look like a pile of anonymous receipts with no way to connect which Traefik log line belongs to which Authelia or Grafana error.
+When you open an app like Grafana (`https://karthikeyan-home-lab.com`), that single click triggers multiple containers in less than a second (Traefik -> Authelia -> Grafana). Without a shared tracking ID, your logs look like a pile of anonymous receipts with no way to connect which Traefik log line belongs to which Authelia or Grafana error.
 
 This local Traefik middleware replicates Nginx's `$trace_id` / `$request_id` correlation behavior for Traefik v3:
 1. **Preserves Existing IDs (`override: false`):** Keeps an incoming `X-Request-ID` header if sent by an upstream proxy or trusted client.
@@ -12,9 +12,22 @@ This local Traefik middleware replicates Nginx's `$trace_id` / `$request_id` cor
 
 ---
 
+## How Traefik Executes This Plugin via Yaegi (short for Yet Another Elegant Go Interpreter)
+
+Normally, Go is a ahead-of-time compiled language—a running Go binary cannot dynamically load external `.go` files at runtime without recompiling the entire binary or loading fragile C-shared `.so` libraries.
+
+Traefik solves this by embedding **[Yaegi](https://github.com/traefik/yaegi)**—an official, pure-Go interpreter developed by the **[Traefik](https://traefik.io/blog/yaegi-v2-traefik-plugins-that-behave-like-compiled-go)** team—directly inside the `traefik` binary:
+
+1. **In-Memory Compilation at Boot:** When Traefik starts with `--experimental.localPlugins.request-id`, Yaegi reads `.traefik.yml`, `go.mod`, and `requestid.go` from the read-only `/plugins-local` mount, parses the Abstract Syntax Tree (AST), and compiles the middleware into executable bytecode **entirely in RAM**.
+2. **Zero Disk Writes (`read_only: true` Compatible):** Because Yaegi interprets Go source code in memory without invoking `go build` or writing temporary artifacts to `/tmp` or `/usr`, it works natively inside a hardened `read_only: true`, `cap_drop: [ALL]` container with no Go compiler toolchain installed.
+3. **Standard-Library Sandboxing:** Yaegi exposes a curated, sandboxed subset of Go's standard library (`context`, `crypto/rand`, `fmt`, `net/http`) to plugins while blocking dangerous packages (such as `os/exec`, `syscall`, or `unsafe`), isolating plugin execution from the host container runtime.
+4. **Why Built-In Middlewares Differ:** Native Traefik middlewares (`headers:`, `forwardAuth:`, `chain:`) are compiled directly into the Traefik binary, so they require only YAML parameters in `config/dynamic.yml`. Only custom logic missing from Traefik's core—like `request-id` UUID generation with `override: false`—uses `plugin:` and Yaegi.
+
+---
+
 ## Why a Zero-Dependency Local Plugin Was Chosen
-* **Read-Only Root Filesystem (`read_only: true`):** Traefik runs with an immutable root filesystem and no outbound plugin downloads at boot. Bundling under `./plugins-local` allows Traefik's Yaegi Go interpreter to load the middleware completely offline.
-* **No External Dependencies:** Uses only Go's standard library (`context`, `crypto/rand`, `fmt`, `net/http`), eliminating supply-chain risk and avoiding `vendor/` bloat.
+* **Offline & Air-Gapped Boot:** Bundling under `./plugins-local` eliminates outbound network calls to Traefik's Plugin Catalog (`plugins.traefik.io`) during container startup.
+* **Zero External Dependencies:** Uses only Go's standard library (`context`, `crypto/rand`, `fmt`, `net/http`), eliminating supply-chain risk and avoiding `vendor/` bloat.
 * **Header Pre-Write Ordering:** Calling `rw.Header().Set()` *before* `m.next.ServeHTTP()` guarantees the `X-Request-ID` response header is captured before downstream middlewares (such as `authelia@file` ForwardAuth) flush headers.
 
 ---
@@ -27,34 +40,32 @@ sequenceDiagram
     actor Client as Browser / Client
     participant Web as Traefik :8080 (web)
     participant WebSec as Traefik :8443 (websecure)
-    participant ReqID as request-id@file (Local Plugin)
-    participant SecHdr as secure-headers@file
+    participant ReqID as request-id@file (Yaegi Plugin)
     participant Authelia as authelia@file (ForwardAuth)
+    participant SecHdr as secure-headers*@file (Router)
     participant Backend as Backend App (Grafana / Dashboard)
 
     Client->>Web: HTTP GET http://karthikeyan-home-lab.com
     Web-->>Client: 301 Moved Permanently (Location: https://...)
 
-    Client->>WebSec: HTTPS GET (TLS 1.3 modern@file)
-    WebSec->>ReqID: Invoke Global EntryPoint Middleware #1
+    Client->>WebSec: HTTPS GET (TLS 1.3 + PQ Hybrid + sniStrict)
+    WebSec->>ReqID: Invoke Global EntryPoint Middleware (request-id@file)
     alt X-Request-ID missing
         ReqID->>ReqID: Generate UUIDv4 via crypto/rand
     else X-Request-ID present
         ReqID->>ReqID: Preserve existing ID (override: false)
     end
     ReqID->>ReqID: Pre-set X-Request-ID on HTTP ResponseWriter
-    ReqID->>SecHdr: Forward request with X-Request-ID
-
-    SecHdr->>SecHdr: Queue HSTS, X-Content-Type-Options, Referrer-Policy
-    SecHdr->>Authelia: Forward request to Router Middleware (authelia@file)
+    ReqID->>Authelia: Forward request with X-Request-ID to Router Middlewares
 
     Authelia->>Auth: GET http://authelia:9091/api/authz/forward-auth
     alt Unauthenticated Session
-        Auth-->>Client: 302 Found (Redirect to Authelia Portal + X-Request-ID + Security Headers)
+        Auth-->>SecHdr: 302 Redirect to Authelia Portal
+        SecHdr-->>Client: 302 Found + X-Request-ID + Router Framing/CSP Headers
     else Authenticated Session (200 OK)
         Auth->>Backend: Forward request + X-Request-ID + Remote-User/Groups headers
-        Backend-->>WebSec: 200 OK Response
-        WebSec-->>Client: 200 OK + X-Request-ID + Security Headers
+        Backend-->>SecHdr: 200 OK Response
+        SecHdr-->>Client: 200 OK + X-Request-ID + HSTS & Security Headers
     end
 ```
 
@@ -66,8 +77,8 @@ Your `request-id` setup spans three files inside `apps/tnas/infrastructure/netwo
 
 ### 1. `docker-compose.yml` (Registers & Attaches Globally)
 * **Mounts the local folder read-only:** `./plugins-local:/plugins-local:ro`
-* **Registers the module offline:** `--experimental.localPlugins.request-id.moduleName=https://github.com`
-* **Attaches it first on `websecure`:** `--entryPoints.websecure.http.middlewares=request-id@file,secure-headers@file` *(ensuring every HTTPS route gets a tracking ID automatically).*
+* **Registers the module offline:** `--experimental.localPlugins.request-id.moduleName=https://github.com` *(match your `go.mod` module path)*
+* **Attaches it on `websecure`:** `--entryPoints.websecure.http.middlewares=request-id@file` *(ensuring every HTTPS route gets a tracking ID without entrypoint response unwinding overwriting router-specific `X-Frame-Options: DENY` headers).*
 
 ### 2. `config/dynamic.yml` (Configures Middleware Behavior)
 ```yaml
@@ -81,9 +92,9 @@ http:
           addToResponse: true         # Return the ID in HTTP response headers to browser
 ```
 
-### 3. `plugins-local/src/https://github.com` (Plugin Source)
-* **`.traefik.yml`:** Plugin manifest required by Traefik's Yaegi interpreter.
-* **`go.mod`:** Declares module `https://github.com`.
+### 3. `plugins-local/src/...` (Plugin Source)
+* **`.traefik.yml`:** Plugin manifest (`displayName`, `type: middleware`, `import`, `summary`) required by Traefik's Yaegi interpreter.
+* **`go.mod`:** Declares the Go module path matching `--experimental.localPlugins.request-id.moduleName`.
 * **`requestid.go`:** Implements `ServeHTTP` to read, generate, and pre-write the `X-Request-ID` header.
 
 ---
@@ -92,14 +103,14 @@ http:
 
 ### 1. Check Response Headers via `curl`
 ```bash
-curl -kI https://karthikeyan-home-lab.com
+curl -kI -H "X-Request-ID: trace-verify-001" https://karthikeyan-home-lab.com
 ```
 Look for `x-request-id` alongside your security headers:
 ```http
-HTTP/2 302
-location: https://karthikeyan-home-lab.com...
-strict-transport-security: max-age=63072000; includeSubDomains; preload
-x-request-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+HTTP/2 200
+strict-transport-security: max-age=31536000; includeSubDomains; preload
+x-frame-options: DENY
+x-request-id: trace-verify-001
 ```
 
 ### 2. Correlate Logs in Grafana / Loki

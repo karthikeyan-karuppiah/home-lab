@@ -28,6 +28,7 @@ Rather than relying on default proxy behavior or manual checks, every security i
 ## 3. Container & Network Isolation Architecture
 
 - **Immutable Runtime:** Root filesystem is mounted read-only with an in-memory `noexec,nosuid,nodev` `/tmp` (64 MB) and strict CPU (`0.50`) and memory (`256M`) limits.
+- **In-Memory Yaegi Plugin Sandboxing:** Custom correlation ID logic (`request-id@file`) runs via Traefik's embedded **Yaegi** Go interpreter (`--experimental.localPlugins.request-id`), which parses and executes `.go` source files from `/plugins-local` directly in RAM—requiring zero compiler toolchains or disk writes on the `read_only: true` root filesystem.
 - **Explicit LAN Binding:** Ports `8080` (HTTP) and `8443` (HTTPS) bind strictly to `192.168.1.110` instead of `0.0.0.0`.
 - **Internal Control Plane:** Port `8082` (`metrics` entrypoint) serves Prometheus metrics and `/ping` healthchecks exclusively on internal Docker networks without host port publication.
 - **Segmented Networks:** Traffic is partitioned across four bridge networks: `proxy` (backend apps), `authelia_authelia-internal` (auth checks), `socket-proxy` (filtered Docker metadata over `tcp://socket-proxy:2375`), and `observability_default` (metrics scraping).

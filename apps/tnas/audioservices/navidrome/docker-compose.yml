@@ -52,7 +52,7 @@ services:
       traefik.docker.network: "proxy"
       traefik.http.routers.navidrome.rule: "Host(`music.karthikeyan-home-lab.com`)"
       traefik.http.routers.navidrome.entrypoints: "websecure"
-      traefik.http.routers.navidrome.middlewares: "authelia@file,secure-headers@file"
+      traefik.http.routers.navidrome.middlewares: "authelia-chain@file"  # [SEC-HARDENING: C6] Standard ForwardAuth + SAMEORIGIN headers
       traefik.http.services.navidrome.loadbalancer.server.port: "4533"
 
     tmpfs:

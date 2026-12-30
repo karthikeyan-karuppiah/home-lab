@@ -5,6 +5,21 @@
 # Hot-reloaded automatically via `--providers.file.watch=true`.
 # TLS certificates are managed natively by Traefik's Cloudflare DNS-01 ACME
 # resolver (`--certificatesresolvers.cloudflare`) and persisted in `acme.json`.
+#
+# Built-in Middlewares vs. Local Plugins (`@file` namespace):
+#   - Built-in (`headers:`, `forwardAuth:`, `chain:`): Compiled directly into
+#     the Traefik binary; configured purely via YAML parameters below.
+#   - Local Yaegi Plugin (`plugin:`): Only `request-id` loads external Go source
+#     code from `/plugins-local` (via `--experimental.localPlugins.request-id`)
+#     because Traefik lacks a native UUID X-Request-ID generator/preserver.
+#   - Yaegi is Traefik's embedded Go interpreter—it compiles and runs Go plugins
+#     in memory at startup without recompiling Traefik or writing to disk
+#     (compatible with `read_only: true`).
+#
+# Middleware Response Unwinding Order:
+#   Entrypoint middlewares wrap router middlewares as an outer layer, so they
+#   run LAST on outgoing responses. Keep `secure-headers*@file` at the router
+#   level so entrypoint rules never overwrite router `X-Frame-Options: DENY`.
 # ==============================================================================
 
 http:
@@ -38,6 +53,20 @@ http:
           - "Remote-Groups"
           - "Remote-Email"
           - "Remote-Name"
+
+    # [SEC-HARDENING: C3, C6] Reusable ForwardAuth + Security Headers chains
+    # Order: secure-headers runs outer so 302 auth redirects also receive framing/CSP headers.
+    authelia-chain:
+      chain:
+        middlewares:
+          - "secure-headers@file"
+          - "authelia@file"
+
+    authelia-strict-chain:
+      chain:
+        middlewares:
+          - "secure-headers-strict@file"
+          - "authelia@file"
 
     # --------------------------------------------------------------------------
     # 3. Baseline Security Headers (Default on `websecure` Entrypoint)
