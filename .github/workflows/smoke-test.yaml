@@ -118,9 +118,6 @@ jobs:
                 - admins
           EOF
 
-          # Seed raw Docker secret file mounted at /run/secrets/cf_dns_api_token
-          echo "ci_dummy_cloudflare_dns_api_token_12345" > apps/tnas/infrastructure/network/traefik/cf_dns_api_token.enc
-
           # Copy version-controlled configs into mocked NAS mount paths
           sudo cp -r apps/tnas/infrastructure/identity/authelia/config/* /Volume1/DockerAppsData/authelia/config/ 2>/dev/null || true
           sudo cp /Volume1/DockerAppsData/authelia/config/users_database.enc.yml /Volume1/DockerAppsData/authelia/config/users_database.yml 2>/dev/null || true

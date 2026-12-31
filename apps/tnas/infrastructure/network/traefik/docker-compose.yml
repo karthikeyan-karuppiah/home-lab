@@ -41,8 +41,6 @@ services:
     # --- Docker Secrets (CL-0020 Compliant) ---
     # Mounts SOPS-decrypted raw Cloudflare DNS API token read-only at /run/secrets/cf_dns_api_token
     # (without a KEY= prefix, as expected by Traefik's CF_DNS_API_TOKEN_FILE loader).
-    secrets:
-      - cf_dns_api_token
 
     # --- Persistent & Local Volumes ---
     volumes:
