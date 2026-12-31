@@ -73,7 +73,7 @@ services:
       # --- Core & Dashboard ---
       - "--global.checkNewVersion=false"
       - "--global.sendAnonymousUsage=false"
-      - "--core.strictTLSOptions=true"  # [SEC-HARDENING: C7] Fail closed on conflicting TLS options
+      - "--core.strictTLSOptions=true"  # [SEC-HARDENING: C7] Fail closed on conflicting TLS options - https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/#strict-tls-options
       - "--api.dashboard=true"       # Enable the web UI (exposed securely via router labels below)
       - "--api.insecure=false"       # Never expose the dashboard on an unauthenticated port
 
@@ -85,7 +85,8 @@ services:
       # Must match the Go module path inside ./plugins-local/src/ (without https://)
       - "--experimental.localPlugins.request-id.moduleName=github.com/tiagorlampert/traefik-request-id"
 
-      # --- Entrypoints (HTTP -> HTTPS Redirect) ---
+      # --- Entrypoints (HTTP -> HTTPS Redirect)  ---
+      # https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/
       - "--entryPoints.web.address=:8080"
       - "--entryPoints.web.http.aliasHeadersStrategy=reject"  # [SEC-HARDENING: C5] Block header-aliasing spoofing (400)
       - "--entryPoints.web.http.redirections.entryPoint.to=websecure"
@@ -104,6 +105,7 @@ services:
       - "--entryPoints.websecure.http.middlewares=request-id@file"
 
       # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
+      # https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/
       - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
       - "--certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare"
       - "--certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,9.9.9.9:53"
@@ -120,6 +122,7 @@ services:
       - "--providers.file.watch=true"  # Hot-reload changes without restarting Traefik
 
       # --- Structured JSON Logging & X-Request-ID Tracing ---
+      # https://doc.traefik.io/traefik/reference/install-configuration/observability/logs-and-accesslogs/
       - "--log.level=INFO"
       - "--log.format=json"
       - "--accesslog=true"
@@ -129,6 +132,7 @@ services:
       - "--accesslog.fields.headers.names.User-Agent=keep"
 
       # --- Native Prometheus Metrics (ADR-004) ---
+      # https://doc.traefik.io/traefik/reference/install-configuration/observability/metrics/
       - "--metrics.prometheus=true"
       - "--metrics.prometheus.addEntryPointsLabels=true"
       - "--metrics.prometheus.addServicesLabels=true"

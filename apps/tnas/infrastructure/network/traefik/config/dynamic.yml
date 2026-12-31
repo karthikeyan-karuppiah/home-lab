@@ -1,129 +1,252 @@
 # ==============================================================================
-# Traefik v3 Dynamic Configuration
-# Location: apps/tnas/infrastructure/network/traefik/config/dynamic.yml
+# TRAEFIK v3 DYNAMIC CONFIGURATION
+# File Path: apps/tnas/infrastructure/network/traefik/config/dynamic.yml
 # ==============================================================================
-# Hot-reloaded automatically via `--providers.file.watch=true`.
-# TLS certificates are managed natively by Traefik's Cloudflare DNS-01 ACME
-# resolver (`--certificatesresolvers.cloudflare`) and persisted in `acme.json`.
+# WHAT IS THIS FILE?
+# While "static" configuration (traefik.yml) sets up ports and startup flags,
+# this "dynamic" file controls how live traffic is processed. Because Traefik
+# runs with `--providers.file.watch=true`, saving this file updates Traefik
+# immediately without restarting the container or dropping active connections.
 #
-# Built-in Middlewares vs. Local Plugins (`@file` namespace):
-#   - Built-in (`headers:`, `forwardAuth:`, `chain:`): Compiled directly into
-#     the Traefik binary; configured purely via YAML parameters below.
-#   - Local Yaegi Plugin (`plugin:`): Only `request-id` loads external Go source
-#     code from `/plugins-local` (via `--experimental.localPlugins.request-id`)
-#     because Traefik lacks a native UUID X-Request-ID generator/preserver.
-#   - Yaegi is Traefik's embedded Go interpreter—it compiles and runs Go plugins
-#     in memory at startup without recompiling Traefik or writing to disk
-#     (compatible with `read_only: true`).
+# HOW TO READ THE STRUCTURE (YAML INDENTATION):
+# YAML uses 2 spaces per level to group settings like folders inside folders:
+#   Level 1: Protocol (`http:` or `tls:`)
+#   Level 2: Category (`middlewares:` or `options:`)
+#   Level 3: YOUR custom name (e.g., `authelia:`, referenced later as `authelia@file`)
+#   Level 4: Traefik's built-in engine type (e.g., `forwardAuth:`, `headers:`, `chain:`)
+#   Level 5: The specific settings for that engine
 #
-# Middleware Response Unwinding Order:
-#   Entrypoint middlewares wrap router middlewares as an outer layer, so they
-#   run LAST on outgoing responses. Keep `secure-headers*@file` at the router
-#   level so entrypoint rules never overwrite router `X-Frame-Options: DENY`.
+# Quick Reference Index
+# Here are the official documentation links for every module configured in this file:
+#   • File Structure & @file Provider: https://doc.traefik.io/traefik/providers/file/
+#   • Request Tracing (plugin): https://doc.traefik.io/traefik/plugins/
+#   • Authentication (forwardAuth): https://doc.traefik.io/traefik/middlewares/http/forwardauth/ and https://www.authelia.com/integration/proxies/traefik/
+#   • Middleware Chaining (chain): https://doc.traefik.io/traefik/middlewares/http/chain/
+#   • Security Headers (headers): https://doc.traefik.io/traefik/middlewares/http/headers/ and https://owasp.org/www-project-secure-headers/
+#   • TLS & Post-Quantum Curves (tls.options): https://doc.traefik.io/traefik/https/tls/#tls-options and https://ssl-config.mozilla.org/
+
+# ==============================================================================
+# TRAFFIC FLOW BLUEPRINT (HOW THIS FILE PROCESSES A REQUEST)
+# ==============================================================================
+#   USER BROWSER (https://karthikeyan-home-lab.com)
+#        │
+#        ▼
+# ┌────────────────────────────────────────────────────────────────────────────┐
+# │ 1. TLS HANDSHAKE (`tls.options`: `modern@file` / `default`)                │
+# │    • Enforces TLS 1.3 only + Post-Quantum Key Exchange (X25519MLKEM768)    │
+# │    • Drops unknown domains/raw IP scans (`sniStrict: true`)                │
+# └──────┬─────────────────────────────────────────────────────────────────────┘
+#        │ (Decrypted HTTP Request)
+#        ▼
+# ┌────────────────────────────────────────────────────────────────────────────┐
+# │ 2. REQUEST TRACING (`request-id@file` Yaegi Plugin)                        │
+# │    • Preserves existing `X-Request-ID` or generates a new 32-char UUID     │
+# └──────┬─────────────────────────────────────────────────────────────────────┘
+#        │
+#        ▼
+# ┌────────────────────────────────────────────────────────────────────────────┐
+# │ 3. MIDDLEWARE CHAIN (`authelia-chain@file` or `authelia-strict-chain@file`)│
+# │    [Step A] `secure-headers*` -> Prepares HSTS + Frame Policy              │
+# │    [Step B] `authelia@file`   -> Checks session at `http://authelia:9091`  │
+# └──────┬───────────────────────────┬─────────────────────────────────────────┘
+#        │ [Not Logged In: 302]      │ [Approved: 200 OK]
+#        ▼                           ▼
+#   AUTHELIA PORTAL           BACKEND APP (:3000)
+#   (Gets HSTS + Frame        (Receives `Remote-User`,
+#    Headers on 302!)          `Remote-Groups`, etc.)
+#        │                           │
+#        └─────────────┬─────────────┘
+#                      ▼
+# ┌────────────────────────────────────────────────────────────────────────────┐
+# │ 4. RESPONSE UNWINDING (Reverse Order: Inner -> Outer)                      │
+# │    • Router `secure-headers*` applies final HSTS & `X-Frame-Options`       │
+# │    • `request-id` echoes `X-Request-ID` back to browser (`addToResponse`)  │
+# └────────────────────────────────────────────────────────────────────────────┘
 # ==============================================================================
 
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# LEVEL 1: HTTP TRAFFIC RULES
+# Everything under `http:` modifies web requests and responses passing through Traefik.
+# ------------------------------------------------------------------------------
 http:
+
+  # ----------------------------------------------------------------------------
+  # LEVEL 2: MIDDLEWARES
+  # Middlewares are "checkpoints" that inspect, modify, or block a request
+  # BEFORE it reaches your backend apps (and modify the response on the way back).
+  # Official Docs: https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/overview/
+  # ----------------------------------------------------------------------------
   middlewares:
-    # --------------------------------------------------------------------------
-    # 1. X-Request-ID Generator & Propagator ($trace_id Parity)
-    # --------------------------------------------------------------------------
-    # Replicates Nginx http_top.conf map:
-    #   - If client sends X-Request-ID -> preserves it.
-    #   - If client omits X-Request-ID -> generates a fresh 32-char UUID.
-    # Forwards X-Request-ID upstream to Authelia/apps AND returns it in response.
-    request-id:
-      plugin:
-        request-id:
-          headerName: "X-Request-ID"  # HTTP header key used to carry the correlation ID
-          override: false             # Keep existing ID if already supplied by an upstream proxy/client
-          addToResponse: true         # Echo the ID back in response headers for client-side debugging
 
-    # --------------------------------------------------------------------------
-    # 2. Authelia ForwardAuth Middleware (ADR-005)
-    # --------------------------------------------------------------------------
-    # Delegates authentication checks to Authelia before forwarding traffic to protected apps.
-    authelia:
-      forwardAuth:
-        # Internal Authelia ForwardAuth endpoint (reachable via 'authelia_authelia-internal' network)
+    # ==========================================================================
+    # 1. REQUEST TRACING (`request-id@file`)
+    # ==========================================================================
+    # WHY: Assigns a unique tracking ID (UUID) to every web request so you can
+    # trace a single user's visit across Traefik, Authelia, and app logs.
+    # HOW: Traefik lacks a native UUID generator, so it uses Yaegi (Traefik's
+    # built-in Go interpreter) to run a small local plugin in memory without
+    # writing to disk (keeping your container's `read_only: true` filesystem safe).
+    # Official Docs (Plugins): https://doc.traefik.io/traefik/plugins/
+    # ==========================================================================
+    request-id:                                # Your custom middleware name (`request-id@file`)
+      plugin:                                  # Engine type: External Yaegi Go plugin
+        request-id:                            # Plugin identifier matching `--experimental.localPlugins.request-id`
+          headerName: "X-Request-ID"           # The HTTP header name used to store the tracking ID
+          override: false                      # If the client already sent an ID, keep it; don't overwrite it
+          addToResponse: true                  # Send the ID back to the user's browser for easy debugging
+
+    # ==========================================================================
+    # 2. AUTHELIA SINGLE SIGN-ON (`authelia@file`)
+    # ==========================================================================
+    # WHY: Protects private apps behind Authelia login + 2FA so you don't have
+    # to rely on each app's own built-in login screen.
+    # HOW: Before letting a user reach your app, Traefik pauses the request and
+    # asks Authelia's API: "Is this user logged in and allowed here?"
+    # Official Docs (ForwardAuth):https://doc.traefik.io/traefik/middlewares/http/forwardauth/
+    # Authelia Integration Guide: https://www.authelia.com/integration/proxies/traefik/
+    # ==========================================================================
+    authelia:                                  # Your custom middleware name (`authelia@file`)
+      forwardAuth:                             # Engine type: Delegate authentication to an external service
+        # Internal Docker URL for Authelia (must share a Docker network with Traefik)
         address: "http://authelia:9091/api/authz/forward-auth"
-        maxResponseBodySize: 1048576  # [SEC-HARDENING: C6] Cap ForwardAuth body at 1MB to prevent memory exhaustion
-        trustForwardHeader: true      # Pass original X-Forwarded-* headers (Host, Proto, For, URI) to Authelia
-        authResponseHeaders:          # Identity headers copied from Authelia's 200 OK response to the backend app
-          - "Remote-User"
-          - "Remote-Groups"
-          - "Remote-Email"
-          - "Remote-Name"
 
-    # [SEC-HARDENING: C3, C6] Reusable ForwardAuth + Security Headers chains
-    # Order: secure-headers runs outer so 302 auth redirects also receive framing/CSP headers.
-    authelia-chain:
-      chain:
+        # [Security Hardening] Limit Authelia's auth response to 1 MB (1,048,576 bytes)
+        # Prevents memory exhaustion if a misbehaving service returns a massive payload.
+        maxResponseBodySize: 1048576
+
+        # CRITICAL: Forward original `X-Forwarded-*` headers (Host, Proto, For, URI)
+        # to Authelia. Without this, Authelia wouldn't know WHICH website the user
+        # tried to visit or WHAT their real public IP address is.
+        trustForwardHeader: true
+
+        # When Authelia approves a user (HTTP 200 OK), copy these identity headers
+        # onto the request so backend apps automatically know who logged in:
+        authResponseHeaders:
+          - "Remote-User"                      # Username (e.g., "karthik")
+          - "Remote-Groups"                    # Security groups (e.g., "admins,users")
+          - "Remote-Email"                     # User's email address
+          - "Remote-Name"                      # User's display name
+
+    # ==========================================================================
+    # 3. REUSABLE MIDDLEWARE CHAINS (`authelia-chain@file` & `authelia-strict-chain@file`)
+    # ==========================================================================
+    # WHY: Instead of attaching multiple middlewares to every app individually,
+    # chains bundle "Security Headers + Authelia Login" into one clean shortcut.
+    # ORDER MATTERS: Putting `secure-headers` FIRST ensures that even when an
+    # unauthenticated user gets redirected (HTTP 302) to the Authelia login page,
+    # their browser still receives strict HTTPS and anti-clickjacking headers.
+    # Official Docs (Chain): https://doc.traefik.io/traefik/middlewares/http/chain/
+    # ==========================================================================
+    authelia-chain:                            # Standard protection (allows same-site iframes)
+      chain:                                   # Engine type: Run multiple middlewares in sequence
         middlewares:
-          - "secure-headers@file"
-          - "authelia@file"
+          - "secure-headers@file"              # Step 1: Apply standard browser security headers
+          - "authelia@file"                    # Step 2: Verify user login with Authelia
 
-    authelia-strict-chain:
-      chain:
+    authelia-strict-chain:                     # High-security protection (blocks ALL iframes)
+      chain:                                   # Engine type: Run multiple middlewares in sequence
         middlewares:
-          - "secure-headers-strict@file"
-          - "authelia@file"
+          - "secure-headers-strict@file"       # Step 1: Apply strict browser security headers
+          - "authelia@file"                    # Step 2: Verify user login with Authelia
+    # ==========================================================================
+    # 4. BASELINE SECURITY HEADERS (`secure-headers@file`)
+    # ==========================================================================
+    # WHY: Instructs modern web browsers to activate built-in defenses against
+    # downgrade attacks, clickjacking, cross-site scripting (XSS), and spying.
+    # NOTE ON IFRAMES: Uses `SAMEORIGIN` so self-hosted apps like Grafana or
+    # Home Assistant can embed their own internal panels without breaking.
+    # Official Docs (Headers): https://doc.traefik.io/traefik/middlewares/http/headers/
+    # Reference (OWASP Secure Headers): https://owasp.org/www-project-secure-headers/
+    # ==========================================================================
+    secure-headers:                            # Your custom middleware name (`secure-headers@file`)
+      headers:                                 # Engine type: Inject HTTP security response headers
+        # --- HTTPS Enforcement (HSTS) ---
+        stsSeconds: 31536000                   # Tell browsers: "Only use HTTPS here for 1 year (31,536,000s)"
+        stsIncludeSubdomains: true             # Apply this HTTPS rule to all *.yourdomain.com subdomains
+        stsPreload: true                       # Allow inclusion in browser-hardcoded HSTS preload lists
+        forceSTSHeader: true                   # Send HSTS even on redirects (like Authelia 302 login redirects)
 
-    # --------------------------------------------------------------------------
-    # 3. Baseline Security Headers (Default on `websecure` Entrypoint)
-    # --------------------------------------------------------------------------
-    # Uses SAMEORIGIN framing globally so self-hosted apps (Grafana panels, etc.)
-    # can embed their own internal iframes without breaking UI rendering.
-    secure-headers:
-      headers:
-        stsSeconds: 31536000                               # Enforce HTTPS via HSTS for 1 year
-        stsIncludeSubdomains: true                         # Apply HSTS policy to *.karthikeyan-home-lab.com
-        stsPreload: true                                   # Allow domain inclusion in HSTS preload lists
-        forceSTSHeader: true                               # Ensure HSTS is emitted on ForwardAuth 302 redirects
-        customFrameOptionsValue: "SAMEORIGIN"              # Allow same-origin framing while blocking external clickjacking
-        contentTypeNosniff: true                           # Set X-Content-Type-Options: nosniff
-        browserXssFilter: true                             # Set X-XSS-Protection: 1; mode=block
-        referrerPolicy: "strict-origin-when-cross-origin"  # Send full URL on same-origin, only origin on cross-origin
+        # --- Clickjacking & MIME-Sniffing Protection ---
+        customFrameOptionsValue: "SAMEORIGIN"  # Allow iframes ONLY if hosted on the exact same domain
+        contentTypeNosniff: true               # Send `X-Content-Type-Options: nosniff` (stops file-type guessing)
+        browserXssFilter: true                 # Send `X-XSS-Protection: 1; mode=block` for legacy browsers
+
+        # --- Privacy & Hardware Lockdown ---
+        # Send full URL when clicking links on your own site; send only domain name to external sites:
+        referrerPolicy: "strict-origin-when-cross-origin"
+        # Explicitly block all web apps from accessing device hardware or payment APIs:
         permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
 
-    # --------------------------------------------------------------------------
-    # 4. Strict Security Headers (Per-Router Override for High-Security UIs)
-    # --------------------------------------------------------------------------
-    # Attach to sensitive admin panels (Traefik Dashboard, Authelia, WireGuard,
-    # Prometheus) that should never be embedded in any iframe.
-    secure-headers-strict:
-      headers:
-        stsSeconds: 31536000
-        stsIncludeSubdomains: true
-        stsPreload: true
-        forceSTSHeader: true                               # Ensure HSTS is emitted on ForwardAuth 302 redirects
-        frameDeny: true                                    # Set X-Frame-Options: DENY
-        contentTypeNosniff: true
-        browserXssFilter: true
+    # ==========================================================================
+    # 5. STRICT SECURITY HEADERS (`secure-headers-strict@file`)
+    # ==========================================================================
+    # WHY: Used for sensitive admin panels (Traefik Dashboard, Authelia, WireGuard,
+    # Prometheus) that should NEVER be embedded inside an iframe anywhere.
+    # HOW: Mirrors `secure-headers` above, but replaces `SAMEORIGIN` with `DENY`.
+    # NOTE: Keep header middlewares at the ROUTER level rather than the entrypoint
+    # level—Traefik unwinds entrypoint middlewares LAST on outgoing responses,
+    # which would overwrite `DENY` back to `SAMEORIGIN`.
+    # ==========================================================================
+    secure-headers-strict:                     # Your custom middleware name (`secure-headers-strict@file`)
+      headers:                                 # Engine type: Inject HTTP security response headers
+        stsSeconds: 31536000                   # Enforce HTTPS for 1 year
+        stsIncludeSubdomains: true             # Apply to all subdomains
+        stsPreload: true                       # Eligible for browser HSTS preload lists
+        forceSTSHeader: true                   # Include HSTS on 302 login redirects
+        frameDeny: true                        # Set `X-Frame-Options: DENY` (block all iframes)
+        contentTypeNosniff: true               # Prevent MIME-type sniffing
+        browserXssFilter: true                 # Enable legacy XSS filter
         referrerPolicy: "strict-origin-when-cross-origin"
         permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
         customResponseHeaders:
-          X-Frame-Options: "DENY"                          # Overwrite upstream/ForwardAuth SAMEORIGIN headers
+          # Force-overwrite any upstream app or ForwardAuth header that might try to set SAMEORIGIN
+          X-Frame-Options: "DENY"
 
-# ==============================================================================
-# TLS Protocol Hardening
-# ==============================================================================
+# ------------------------------------------------------------------------------
+# LEVEL 1: TLS (HTTPS ENCRYPTION) SETTINGS
+# Everything under `tls:` controls cryptographic handshakes and certificates.
+# Official Docs (TLS Options): https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/
+# ------------------------------------------------------------------------------
 tls:
-  options:
-    # Override Traefik's built-in 'default' TLS profile so unmatched SNI handshakes
-    # also enforce TLS 1.3, post-quantum key exchange, and sniStrict: true.
-    default:  # [SEC-HARDENING: C7] Override built-in fallback TLS profile so unknown SNI fails closed
-      minVersion: "VersionTLS13"
-      sniStrict: true
-      curvePreferences:
-        - "X25519MLKEM768"
-        - "SecP256r1MLKEM768"
-        - "SecP384r1MLKEM1024"
 
-    # Referenced by '--entryPoints.websecure.http.tls.options=modern@file'
-    modern:
-      minVersion: "VersionTLS13"      # Require TLS 1.3 exclusively (drops TLS 1.2 and below)
-      sniStrict: true
+  # ----------------------------------------------------------------------------
+  # LEVEL 2: TLS OPTIONS PROFILES
+  # Named encryption profiles you can attach to entrypoints or routers.
+  # ----------------------------------------------------------------------------
+  options:
+
+    # ==========================================================================
+    # 6. FALLBACK TLS PROFILE (`default`)
+    # ==========================================================================
+    # WHY: `default` is a special reserved name in Traefik. Overriding it ensures
+    # that even if a bot or scanner connects without a valid domain name (SNI),
+    # Traefik "fails closed" with strict TLS 1.3 rules instead of falling back
+    # to weaker legacy defaults.
+    # ==========================================================================
+    default:                                   # Reserved Traefik fallback profile name
+      minVersion: "VersionTLS13"               # Reject TLS 1.2 and older; require modern TLS 1.3 only
+      sniStrict: true                          # Drop connections immediately if no matching domain name is sent
+      # Post-Quantum Hybrid Key Exchange Curves (protects against "harvest now, decrypt later"):
       curvePreferences:
-        - "X25519MLKEM768"
-        - "SecP256r1MLKEM768"
-        - "SecP384r1MLKEM1024"
+        - "X25519MLKEM768"                     # Primary: Fast X25519 + NIST ML-KEM-768 post-quantum encryption
+        - "SecP256r1MLKEM768"                  # Secondary: NIST P-256 + ML-KEM-768 hybrid
+        - "SecP384r1MLKEM1024"                 # Fallback: High-security NIST P-384 + ML-KEM-1024 hybrid
+
+    # ==========================================================================
+    # 7. NAMED MODERN TLS PROFILE (`modern@file`)
+    # ==========================================================================
+    # WHY: Explicitly referenced by your HTTPS entrypoint via startup flag:
+    # `--entryPoints.websecure.http.tls.options=modern@file`
+    # HOW: Applies the exact same TLS 1.3, strict SNI, and post-quantum rules
+    # above to all normal HTTPS web traffic entering your server.
+    # Reference (Mozilla SSL Config Generator): https://ssl-config.mozilla.org/
+    # ==========================================================================
+    modern:                                    # Your custom TLS profile name (`modern@file`)
+      minVersion: "VersionTLS13"               # Require TLS 1.3 exclusively
+      sniStrict: true                          # Refuse connections without a valid domain name (SNI)
+      curvePreferences:
+        - "X25519MLKEM768"                     # Primary hybrid post-quantum key exchange
+        - "SecP256r1MLKEM768"                  # Secondary hybrid post-quantum key exchange
+        - "SecP384r1MLKEM1024"                 # High-security fallback hybrid key exchange
