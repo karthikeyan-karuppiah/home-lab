@@ -34,7 +34,7 @@ services:
     tmpfs:
       - /tmp
 
-    # Attach 'proxy' for Nginx Proxy Manager ingress and 'ntfy-internal' for bridge traffic
+    # Attach 'proxy' for Traefik v3 ingress and 'ntfy-internal' for bridge traffic
     networks:
       - proxy
       - ntfy-internal
@@ -46,11 +46,11 @@ services:
 
     environment:
       - TZ=Europe/Stockholm
-      - NTFY_BASE_URL=https://karthikeyan-home-lab.com # External URL used by mobile app & attachment links
+      - NTFY_BASE_URL=https://ntfy.karthikeyan-home-lab.com:8443 # External URL used by mobile app & attachment links
       - NTFY_CACHE_FILE=/var/cache/ntfy/cache.db # SQLite path for message cache
       - NTFY_AUTH_FILE=/var/lib/ntfy/user.db     # SQLite path for user/token authentication
       - NTFY_AUTH_DEFAULT_ACCESS=deny-all        # Blocks all unauthenticated reads and writes
-      - NTFY_BEHIND_PROXY=true                   # Trusts X-Forwarded-* headers from Nginx Proxy Manager
+      - NTFY_BEHIND_PROXY=true                   # Trusts X-Forwarded-* headers from Traefik v3
 
     command:
       - serve
@@ -66,10 +66,21 @@ services:
     labels:
       docs.group: "Observability & Telemetry Plane"
       docs.summary: "Self-hosted authenticated push notification server reachable over WireGuard"
-      docs.url: "https://ntfy.karthikeyan-home-lab.com"
+      docs.url: "https://ntfy.karthikeyan-home-lab.com:8443"
       docs.name: "ntfy Push Server"
       docs.internal_ports: "80/tcp"
-      docs.port.80: "Layer 7 (HTTP) | Internal Push Server (routed via NPM)"
+      docs.port.80: "Layer 7 (HTTP) | Internal Push Server (routed via Traefik)"
+
+      # --- Traefik v3 Routing Rules ---
+      # Note: Intentionally omits 'authelia@file' middleware so native mobile push
+      # clients can maintain persistent WebSocket (WSS) streams authenticated via
+      # ntfy's native deny-all user ACLs without interactive SSO redirects.
+      # Traefik v3 handles HTTP/1.1 WebSocket Upgrade headers automatically.
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.ntfy.rule: "Host(`ntfy.karthikeyan-home-lab.com`)"
+      traefik.http.routers.ntfy.entrypoints: "websecure"
+      traefik.http.services.ntfy.loadbalancer.server.port: "80"
 
   # --------------------------------------------------------------------------
   # grafana-ntfy - Grafana Alert Webhook Translator
@@ -100,7 +111,7 @@ services:
       - proxy
       - ntfy-internal
 
-    # CL-0020: Mount SOPS-decrypted secret file read-only at /run/secrets/ntfy_token
+    # CL-0020: Mount SOPS-decrypted secret file read-only at /run/secrets/ntfy_password
     # instead of passing credentials via environment variables
     secrets:
       - ntfy_password
@@ -149,6 +160,6 @@ secrets:
 
 networks:
   proxy:
-    external: true                   # Existing network shared by NPM and Grafana
+    external: true                   # Existing network shared by Traefik and Grafana
   ntfy-internal:
     driver: bridge                   # Isolated private bridge between ntfy and grafana-ntfy

@@ -3,8 +3,9 @@
 // Location: apps/tnas/infrastructure/telemetry/observability/config.alloy
 // =============================================================================
 // Discovers running Docker containers via wollomatic/socket-proxy, tails their
-// JSON log files directly from /var/lib/docker/containers alongside NPM's
-// JSON trace access log, filters entries older than 12 hours, and ships to Loki.
+// JSON log files directly from /var/lib/docker/containers (including Traefik v3's
+// structured JSON access & X-Request-ID logs), filters entries older than 12
+// hours, and ships to Loki.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -53,6 +54,9 @@ discovery.relabel "containers" {
 // -----------------------------------------------------------------------------
 // Tails container JSON logs directly from disk from the end of the file,
 // avoiding long-lived HTTP stream timeouts through socket-proxy.
+// Note: Because Traefik v3 writes structured JSON logs directly to stdout
+// (--log.format=json & --accesslog.format=json), its logs are automatically
+// discovered and tailed here without needing a separate file mount.
 loki.source.file "docker_logs" {
   targets       = discovery.relabel.containers.output
   tail_from_end = true
@@ -67,27 +71,7 @@ loki.process "docker_parse" {
 }
 
 // -----------------------------------------------------------------------------
-// 4. Nginx Proxy Manager JSON Trace Log Collection
-// -----------------------------------------------------------------------------
-// Tails NPM's custom JSON trace_access.log from the end of the file so edge
-// request_id entries appear in Loki alongside Navidrome's backend stream logs.
-local.file_match "npm_trace" {
-  path_targets = [{
-    "__path__"  = "/var/log/npm/trace_access.log",
-    "container" = "nginx-proxy-manager",
-    "job"       = "nginx-proxy-manager",
-    "host"      = "tnas",
-  }]
-}
-
-loki.source.file "npm_trace" {
-  targets       = local.file_match.npm_trace.targets
-  tail_from_end = true
-  forward_to    = [loki.process.drop_old.receiver]
-}
-
-// -----------------------------------------------------------------------------
-// 5. Pre-Send Age Filter
+// 4. Pre-Send Age Filter
 // -----------------------------------------------------------------------------
 // Drops historical log entries older than 12 hours so Alloy never triggers
 // HTTP 400 "entry too far behind" rejections from Loki.
@@ -99,7 +83,7 @@ loki.process "drop_old" {
 }
 
 // -----------------------------------------------------------------------------
-// 6. Loki Push Endpoint
+// 5. Loki Push Endpoint
 // -----------------------------------------------------------------------------
 // Sends filtered live log batches to the Loki container over the internal
 // Docker Compose network.

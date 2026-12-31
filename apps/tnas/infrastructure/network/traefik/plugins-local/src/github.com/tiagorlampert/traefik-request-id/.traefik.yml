@@ -1,0 +1,8 @@
+displayName: Request ID Generator & Propagator
+type: middleware
+import: github.com/tiagorlampert/traefik-request-id
+summary: Generates or preserves X-Request-ID correlation headers on requests and responses.
+testData:
+  headerName: X-Request-ID
+  override: false
+  addToResponse: true
