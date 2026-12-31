@@ -38,9 +38,6 @@ services:
       - "192.168.1.110:8080:8080"  # HTTP entrypoint (redirects permanently to HTTPS)
       - "192.168.1.110:8443:8443"  # HTTPS entrypoint (TLS termination & default middlewares)
 
-    # --- Docker Secrets (CL-0020 Compliant) ---
-    # Mounts SOPS-decrypted raw Cloudflare DNS API token read-only at /run/secrets/cf_dns_api_token
-    # (without a KEY= prefix, as expected by Traefik's CF_DNS_API_TOKEN_FILE loader).
 
     # --- Persistent & Local Volumes ---
     volumes:
@@ -56,9 +53,11 @@ services:
       #    --providers.file.watch=true hot-reloads changes without container recreation.
       - ./config:/etc/traefik/dynamic:ro
 
+    env_file:
+      - secrets.enc.env
+
     environment:
       - TZ=Europe/Stockholm
-      - CF_DNS_API_TOKEN_FILE=/run/secrets/cf_dns_api_token
 
     # --- Network Isolation ---
     networks:
@@ -177,12 +176,8 @@ services:
       traefik.http.routers.traefik-dashboard.middlewares: "authelia-strict-chain@file"  # [SEC-HARDENING: C3] Enforce DENY framing + Authelia 2FA
 
 # ==============================================================================
-# Top-Level Secrets & External Networks
+# External Networks
 # ==============================================================================
-secrets:
-  cf_dns_api_token:
-    file: ./cf_dns_api_token.enc   # SOPS-encrypted raw Cloudflare API token (no KEY= prefix)
-
 networks:
   proxy:
     external: true
