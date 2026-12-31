@@ -70,17 +70,22 @@ authentication_backend:
 # --------------------------------------------------------------------------
 # This decides WHO can access WHAT and with HOW MUCH security.
 access_control:
-  # If no rule matches → deny everything (safe default)
   default_policy: 'deny'
 
   rules:
-    # The Authelia login page itself must be reachable without authentication (hostname only, no https://)
+    # The Authelia login page itself must be reachable without authentication
     - domain: 'auth.karthikeyan-home-lab.com'
       policy: 'bypass'
 
+    # Allow native Subsonic API clients (Amperfy, Symfonium, Feishin) to hit /rest/*
+    # Navidrome enforces its own Subsonic salted-token/password auth on these endpoints.
+    - domain: 'https://karthikeyan-home-lab.com'
+      policy: 'bypass'
+      resources:
+        - '^/rest/.*'
+
     # Everything else under *.karthikeyan-home-lab.com requires full two-factor authentication
     - domain: '*.karthikeyan-home-lab.com'
-      # Options: bypass | one_factor | two_factor
       policy: 'two_factor'
 
 # --------------------------------------------------------------------------
