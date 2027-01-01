@@ -26,6 +26,18 @@ services:
       # ------------------------------------------------------------------------
       # Authelia Reverse Proxy Authentication (Single Sign-On)
       # ------------------------------------------------------------------------
+      # ==========================================================================
+      # SSO PHASE 2 (APP-SIDE): PROXY HEADER TRUST & JIT PROVISIONING
+      # ==========================================================================
+      # How Phase 2 works after Traefik approves the request in Phase 1:
+      #   1. Navidrome inspects incoming requests for the `Remote-User` header
+      #      injected by Traefik's `forwardAuth` middleware.
+      #   2. `ND_EXTAUTH_TRUSTEDSOURCES` verifies the request originated from
+      #      Traefik's internal Docker bridge subnet (blocking external header spoofing).
+      #   3. If the user does not exist yet, Navidrome auto-creates (JIT) the profile
+      #      (first user gets Admin; subsequent users get regular privileges) and
+      #      bypasses its built-in login screen completely.
+    # ==========================================================================
       # Trust the Remote-User header injected by Traefik v3 after Authelia 2FA
       ND_EXTAUTH_USERHEADER: "Remote-User"
       # Only trust proxy headers coming from Docker's internal bridge subnets (RFC1918)
@@ -46,8 +58,17 @@ services:
       docs.internal_ports: "4533/tcp"
       docs.port.4533: "Layer 7 (HTTP) | Internal only (protected by Traefik + Authelia SSO)"
 
-      # --- Traefik v3 Routing Rules ---
-      # Enforces Authelia 2FA SSO and passes Remote-User header to Navidrome.
+      # ========================================================================
+      # SSO PHASE 1 (PROXY-SIDE): TRAEFIK FORWARDAUTH GATE & HEADER INJECTION
+      # ========================================================================
+      # How Phase 1 works before traffic ever reaches Navidrome (:4533):
+      #   1. `authelia-chain@file` applies `secure-headers` (SAMEORIGIN) and pauses
+      #      the request to query `http://authelia:9091/api/authz/forward-auth`.
+      #   2. Unauthenticated users receive HTTP 302 -> `https://karthikeyan-home-lab.com`.
+      #   3. Authenticated users (`authelia_session` cookie) receive HTTP 200 OK;
+      #      Traefik strips any client-spoofed `Remote-*` headers, injects Authelia's
+      #      verified `Remote-User` header, and forwards traffic to Phase 2 above.
+      # ========================================================================
       traefik.enable: "true"
       traefik.docker.network: "proxy"
       traefik.http.routers.navidrome.rule: "Host(`music.karthikeyan-home-lab.com`)"

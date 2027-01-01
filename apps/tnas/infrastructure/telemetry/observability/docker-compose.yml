@@ -77,32 +77,72 @@ services:
   # Grafana - Unified Metrics & Log Visualization UI
   # --------------------------------------------------------------------------
   grafana:
+    # CL-0019: Pinned to immutable SHA256 digest for reproducible builds & supply-chain integrity
     image: grafana/grafana-oss@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
     container_name: grafana
     restart: unless-stopped
 
-    # Keeps Grafana working cleanly with /Volume1 host directory permissions
+    # Keeps Grafana working cleanly with /Volume1 host directory permissions on the NAS
     user: "0:0"
 
-    # CL-0007: Protect container root filesystem; persistent state lives in /var/lib/grafana
+    # CL-0007: Enforce immutable root filesystem so runtime malware cannot persist;
+    # all stateful SQLite/plugin data is isolated in the /var/lib/grafana volume mount.
     read_only: true
 
-    # CL-0003: Prevent privilege escalation
+    # CL-0003: Block setuid/setgid privilege escalation inside the container
     security_opt:
       - no-new-privileges:true
 
-    # CL-0006: Drop all Linux kernel capabilities
+    # CL-0006: Drop all Linux kernel capabilities; Grafana runs purely in user-space
     cap_drop:
       - ALL
 
+    # Ephemeral RAM-backed directories for temporary runtime files and PIDs under read_only: true
     tmpfs:
       - /tmp
       - /run
 
-    # Keep 'default' to reach Prometheus & Loki; attach 'proxy' for Traefik v3 ingress
+    # CL-0005: No host ports exposed.
+    # - 'default' network: Reaches Prometheus & Loki internally without leaving Docker.
+    # - 'proxy' network: Connects exclusively to Traefik v3 for reverse-proxy ingress.
     networks:
       - default
       - proxy
+
+    # ==========================================================================
+    # SSO PHASE 2 (APP-SIDE): PROXY HEADER AUTHENTICATION & JIT PROVISIONING
+    # ==========================================================================
+    # How Phase 2 works after Traefik approves the request in Phase 1 below:
+    #   1. Grafana reads `Remote-User`, `Remote-Email`, `Remote-Name`, and
+    #      `Remote-Groups` injected by Traefik's `authelia-chain@file` middleware.
+    #   2. Because no host ports are exposed and Traefik strips any external
+    #      `Remote-*` headers before forwarding, Grafana can safely trust these
+    #      headers on the internal `proxy` Docker network.
+    #   3. On first login, Grafana automatically creates (JIT) a matching local
+    #      account and logs the user straight into the UI without a second prompt.
+    # ==========================================================================
+    environment:
+      # Canonical external URL used by Grafana for redirects, alert links, and cookies
+      # (Remove ':8443' once the port 443 cutover is completed)
+      - GF_SERVER_ROOT_URL=https://grafana.karthikeyan-home-lab.com:8443
+
+      # Enable Proxy Header Authentication (trusts reverse-proxy identity headers)
+      - GF_AUTH_PROXY_ENABLED=true
+      # Primary HTTP header containing the unique login identifier from Authelia
+      - GF_AUTH_PROXY_HEADER_NAME=Remote-User
+      # Map the header value to Grafana's internal 'username' field
+      - GF_AUTH_PROXY_HEADER_PROPERTY=username
+      # Automatically create a Grafana user account on first successful Authelia login
+      - GF_AUTH_PROXY_AUTO_SIGN_UP=true
+      # Sync secondary user attributes (Email, Display Name, Groups) from Authelia headers
+      - GF_AUTH_PROXY_HEADERS=Email:Remote-Email Name:Remote-Name Groups:Remote-Groups
+      # Disable stateless proxy login tokens so Grafana manages its own session cookie after login
+      - GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN=false
+
+      # Automatically assign newly provisioned SSO users to the default Grafana organization
+      - GF_USERS_AUTO_ASSIGN_ORG=true
+      # Default role for new SSO users (least-privilege 'Viewer'; promote admins manually in UI)
+      - GF_USERS_AUTO_ASSIGN_ORG_ROLE=Viewer
 
     # CL-0020: Mount decrypted SOPS secret file via Compose secrets instead of env_file
     # so GF_SECURITY_ADMIN_PASSWORD is never exposed in `docker inspect` metadata.
@@ -110,31 +150,32 @@ services:
       - grafana_admin_password
 
     # Custom startup wrapper bridging Docker Secrets to Grafana's environment-based initialization:
-    # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
-    # 2. `export GF_SECURITY_ADMIN_PASSWORD=$$(grep ... | cut ...)` extracts only the password value from
-    #    the RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
-    # 3. `exec /run.sh` replaces the wrapper shell with Grafana's native entrypoint script so the
-    #    Go server binary retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
-
+    #   1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
+    #   2. `export GF_SECURITY_ADMIN_PASSWORD=$$(grep ... | cut ...)` extracts only the break-glass
+    #      local admin password from the RAM-mounted secret file into process memory;
+    #      `$$` escapes Compose host-side variable interpolation.
+    #   3. `exec /run.sh` replaces the wrapper shell with Grafana's native entrypoint script so
+    #      the Go server binary retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
     entrypoint: >
       /bin/sh -c '
       export GF_SECURITY_ADMIN_PASSWORD=$$(grep "^GF_SECURITY_ADMIN_PASSWORD=" /run/secrets/grafana_admin_password | cut -d"=" -f2-) &&
       exec /run.sh
       '
 
-    # Ensure metrics and log backends are initialized before Grafana starts
+    # Ensure metrics and log storage backends are initialized before Grafana queries them
     depends_on:
       - prometheus
       - loki
 
+    # CL-0026: Cap CPU/RAM usage during heavy dashboard queries and panel rendering
     deploy:
       resources:
         limits:
-          # CL-0026: Cap CPU/RAM usage during dashboard queries and rendering
           cpus: '0.50'
           memory: 512M
 
     labels:
+      # --- Service Catalog & Documentation Metadata ---
       docs.group: "Observability & Telemetry Plane"
       docs.summary: "Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces"
       docs.url: "https://grafana.karthikeyan-home-lab.com:8443"
@@ -142,9 +183,19 @@ services:
       docs.internal_ports: "3000/tcp"
       docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"
 
-      # --- Traefik v3 Routing Rules ---
-      # Protected behind Authelia 2FA SSO; inherits SAMEORIGIN framing from websecure
-      # so embedded dashboard panels render without X-Frame-Options blocks.
+      # ========================================================================
+      # SSO PHASE 1 (PROXY-SIDE): TRAEFIK FORWARDAUTH GATE & HEADER INJECTION
+      # ========================================================================
+      # How Phase 1 works before traffic ever reaches Grafana (:3000):
+      #   1. `authelia-chain@file` applies `secure-headers` (SAMEORIGIN framing so
+      #      Grafana's own internal panels can embed cleanly) and pauses the request
+      #      to query `http://authelia:9091/api/authz/forward-auth`.
+      #   2. Unauthenticated users receive HTTP 302 -> `https://karthikeyan-home-lab.com`.
+      #   3. Authenticated users (`authelia_session` cookie) receive HTTP 200 OK;
+      #      Traefik strips any client-spoofed `Remote-*` headers, injects Authelia's
+      #      verified `Remote-User` / `Remote-Email` / `Remote-Name` / `Remote-Groups`
+      #      headers, and forwards traffic over `proxy` to Phase 2 above.
+      # ========================================================================
       traefik.enable: "true"
       traefik.docker.network: "proxy"
       traefik.http.routers.grafana.rule: "Host(`grafana.karthikeyan-home-lab.com`)"
@@ -152,6 +203,7 @@ services:
       traefik.http.routers.grafana.middlewares: "authelia-chain@file"  # [SEC-HARDENING: C6] Standard ForwardAuth + SAMEORIGIN headers
       traefik.http.services.grafana.loadbalancer.server.port: "3000"
 
+    # Read-only declarative provisioning files (dashboards, datasources, alerting rules)
     configs:
       - source: grafana_dashboards_provider
         target: /etc/grafana/provisioning/dashboards/tnas.yaml
@@ -165,7 +217,9 @@ services:
         target: /etc/grafana/provisioning/alerting/synthetic-alerts.yaml
 
     volumes:
+      # Persistent SQLite database (users, orgs, preferences) and installed plugins
       - /Volume1/DockerAppsData/grafana:/var/lib/grafana
+      # Read-only JSON dashboard definitions provisioned automatically on startup
       - ./dashboards:/var/lib/grafana/dashboards:ro
 
   # --------------------------------------------------------------------------
