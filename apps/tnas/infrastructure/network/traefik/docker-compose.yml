@@ -101,13 +101,6 @@ services:
       # Chain: 1. Generate/Preserve X-Request-ID -> 2. Apply Security Headers
       - "--entryPoints.websecure.http.middlewares=request-id@file"
 
-      # --- Native Let's Encrypt ACME via Cloudflare DNS-01 Challenge ---
-      # https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/
-      - "--certificatesresolvers.cloudflare.acme.dnschallenge=true"
-      - "--certificatesresolvers.cloudflare.acme.dnschallenge.provider=cloudflare"
-      - "--certificatesresolvers.cloudflare.acme.dnschallenge.resolvers=1.1.1.1:53,9.9.9.9:53"
-      - "--certificatesresolvers.cloudflare.acme.storage=/etc/traefik/acme/acme.json"
-
       # --- Docker Provider via Socket Proxy (ADR-007) ---
       - "--providers.docker=true"
       - "--providers.docker.endpoint=tcp://socket-proxy:2375"  # Avoid mounting raw /var/run/docker.sock
@@ -127,6 +120,11 @@ services:
       - "--accesslog.fields.headers.defaultmode=drop"          # Drop sensitive headers (Authorization/Cookies)
       - "--accesslog.fields.headers.names.X-Request-ID=keep"   # Retain correlation ID for log tracing
       - "--accesslog.fields.headers.names.User-Agent=keep"
+      - "--accesslog.fields.queryparameters.defaultmode=keep"  # Keep safe query parameters
+      - "--accesslog.fields.queryparameters.names.p=redact"
+      - "--accesslog.fields.queryparameters.names.password=redact"
+      - "--accesslog.fields.queryparameters.names.token=redact"
+      - "--accesslog.fields.queryparameters.names.access_token=redact"
 
       # --- Native Prometheus Metrics (ADR-004) ---
       # https://doc.traefik.io/traefik/reference/install-configuration/observability/metrics/
