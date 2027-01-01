@@ -120,11 +120,7 @@ services:
       - "--accesslog.fields.headers.defaultmode=drop"          # Drop sensitive headers (Authorization/Cookies)
       - "--accesslog.fields.headers.names.X-Request-ID=keep"   # Retain correlation ID for log tracing
       - "--accesslog.fields.headers.names.User-Agent=keep"
-      - "--accesslog.fields.queryparameters.defaultmode=keep"  # Keep safe query parameters
-      - "--accesslog.fields.queryparameters.names.p=redact"
-      - "--accesslog.fields.queryparameters.names.password=redact"
-      - "--accesslog.fields.queryparameters.names.token=redact"
-      - "--accesslog.fields.queryparameters.names.access_token=redact"
+      - "--accesslog.fields.queryparameters.defaultmode=drop"  # Drop all query params (prevents logging OIDC ?code= & tokens)
 
       # --- Native Prometheus Metrics (ADR-004) ---
       # https://doc.traefik.io/traefik/reference/install-configuration/observability/metrics/
