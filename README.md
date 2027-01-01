@@ -158,7 +158,7 @@ All services below are declaratively managed via Docker Compose and continuously
 | **authelia** | `authelia/authelia:4.39` | [https://auth.karthikeyan-home-lab.com:8443](https://auth.karthikeyan-home-lab.com:8443) | Centralized SSO and Two-Factor Authentication (TOTP / Passkeys) ForwardAuth provider |
 | **redis** | `redis:7-alpine` | Internal only | Micro-segmented session store on isolated authelia-internal network |
 | **socket-proxy** | `wollomatic/socket-proxy:1.10.0` | Internal only | Zero-dependency regex-filtered Docker API proxy isolating socket access |
-| **traefik** | `docker.io/traefik:v3.4.0` | [https://traefik.home.lab:8443](https://traefik.home.lab:8443) | Declarative reverse proxy, TLS 1.3 termination, Prometheus metrics, and X-Request-ID tracer |
+| **traefik** | `docker.io/traefik:v3.8.3` | [https://traefik.karthikeyan-home-lab.com:8443](https://traefik.karthikeyan-home-lab.com:8443) | Declarative reverse proxy, Cloudflare DNS-01 SSL termination, Prometheus metrics, and X-Request-ID tracer |
 | **wg-easy** | `ghcr.io/wg-easy/wg-easy:15` | [https://wg.karthikeyan-home-lab.com:8443](https://wg.karthikeyan-home-lab.com:8443) | Split-tunnel WireGuard VPN edge perimeter with DuckDNS dynamic routing |
 
 ### GitOps & CI/CD Automation
@@ -178,13 +178,13 @@ All services below are declaratively managed via Docker Compose and continuously
 
 | Service | Image & Tag | Internal URL | Description |
 | :--- | :--- | :--- | :--- |
-| **alloy** | `grafana/alloy:v1.5.1` | Internal only | OpenTelemetry/Loki collector tailing structured container JSON logs via wollomatic/socket-proxy discovery |
-| **blackbox-exporter** | `prom/blackbox-exporter:latest` | Internal only | Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts |
+| **alloy** | `grafana/alloy:v1.5.1` | []() | OpenTelemetry/Loki collector tailing container JSON logs via wollomatic/socket-proxy discovery |
+| **blackbox-exporter** | `prom/blackbox-exporter:latest` | [Internal only](Internal only) | Synthetic HTTP and Blocky DNS endpoint prober feeding Prometheus & Grafana alerts |
 | **docker-event-watcher** | `docker.io/docker:27-cli` | Internal only | Read-only Docker Engine runtime audit streamer (exec & container lifecycle events -> Loki) |
 | **grafana** | `grafana/grafana-oss` | [https://grafana.karthikeyan-home-lab.com:8443](https://grafana.karthikeyan-home-lab.com:8443) | Unified visualization plane for Prometheus metrics, mobile alerts, and Loki X-Request-ID traces |
 | **grafana-ntfy** | `academo/grafana-ntfy:0.9.1` | Internal only | Webhook middleware translating Grafana JSON alerts into formatted ntfy notifications (topic: grafana-alerts) |
 | **loki** | `grafana/loki:3.3.2` | Internal only | Ephemeral 12-hour RAM-backed (256M tmpfs) log aggregation engine for zero disk wear |
-| **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://ntfy.karthikeyan-home-lab.com](https://ntfy.karthikeyan-home-lab.com) | Self-hosted authenticated push notification server reachable over WireGuard |
+| **ntfy** | `binwiederhier/ntfy:v2.38.4` | [https://ntfy.karthikeyan-home-lab.com:8443](https://ntfy.karthikeyan-home-lab.com:8443) | Self-hosted authenticated push notification server reachable over WireGuard |
 | **prometheus** | `prom/prometheus` | [https://prometheus.karthikeyan-home-lab.com:8443](https://prometheus.karthikeyan-home-lab.com:8443) | Time-series metrics engine evaluating infrastructure health and SLO burn rates |
 
 </details>
@@ -202,8 +202,8 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 
 | Subsystem Component | Container Port | Host Port | Network Layer | Boundary / Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & Traefik JSON Log Collector) |
-| **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via Traefik ForwardAuth) |
+| **Grafana Alloy** | `12345/tcp` | — | Layer 7 (HTTP) | Internal only (Container & Traefik Log Collector) |
+| **Authelia** | `9091/tcp` | — | Layer 7 (HTTP) | Internal only (reached via Traefik) |
 | **Blackbox Exporter** | `9115/tcp` | — | Layer 7 (HTTP) | Internal Synthetic Probe Endpoint |
 | **Blocky DNS Proxy** | `53/udp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
 | **Blocky DNS Proxy** | `53/tcp` | `53` | Layer 4 (UDP/TCP) | Internal Network Resolution Ingress |
@@ -217,8 +217,8 @@ The host kernel enforces strict port boundaries. Only the WireGuard ingress port
 | **Authelia Redis** | `6379/tcp` | — | Layer 7 (TCP) | Internal only (authelia-internal isolated network) |
 | **Docker Socket Proxy** | `2375/tcp` | — | Layer 7 (HTTP) | Internal only (Filtered Docker Engine API) |
 | **Traefik v3** | `8080/tcp` | `8080` | Layer 7 (HTTP) | Local Hostname Routing & HTTPS Redirect |
-| **Traefik v3** | `8443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers (TLS 1.3) |
-| **Traefik v3** | `8082/tcp` | — | Layer 7 (HTTP) | Internal Prometheus Metrics & Ping Endpoint (`monitoring-net`) |
+| **Traefik v3** | `8443/tcp` | `8443` | Layer 7 (HTTPS) | Mapped for Local SSL Security Layers |
+| **Traefik v3** | `8082/tcp` | — | Layer 7 (HTTP) | Internal Prometheus Metrics & Ping Endpoint |
 | **WireGuard VPN** | `51820/udp` | `51820` | Layer 4 (UDP) | Mapped Gateway Cryptographic Entry |
 | **WireGuard VPN** | `51821/tcp` | — | Layer 7 (HTTP) | Internal Peer Management Portal |
 
@@ -297,7 +297,7 @@ Persistent state is isolated under `/Volume1/DockerAppsData/`, media assets are 
 | **redis** | `tmpfs` | `RAM` | `/tmp` | `rw` (Ephemeral) |
 | **renovate** | `bind` | `/Volume1/homes/<username>/renovate/cache` | `/usr/src/app/tmp` | `rw` (Read-Write) |
 | **socket-proxy** | `bind` | `/var/run/docker.sock` | `/var/run/docker.sock` | `ro` (Read-Only) |
-| **traefik** | `bind` | `/Volume1/DockerAppsData/nginx-proxy/letsencrypt` | `/etc/letsencrypt` | `ro` (Read-Only) |
+| **traefik** | `bind` | `/Volume1/DockerAppsData/traefik/acme` | `/etc/traefik/acme` | `rw` (Read-Write) |
 | **traefik** | `bind` | `./plugins-local` | `/plugins-local` | `ro` (Read-Only) |
 | **traefik** | `bind` | `./config` | `/etc/traefik/dynamic` | `ro` (Read-Only) |
 | **traefik** | `tmpfs` | `RAM` | `/tmp:rw,noexec,nosuid,nodev,size=64m` | `rw` (Ephemeral) |
