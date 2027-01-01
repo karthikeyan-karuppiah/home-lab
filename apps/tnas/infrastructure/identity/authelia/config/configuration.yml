@@ -79,7 +79,7 @@ access_control:
 
     # Allow native Subsonic API clients (Amperfy, Symfonium, Feishin) to hit /rest/*
     # Navidrome enforces its own Subsonic salted-token/password auth on these endpoints.
-    - domain: 'https://karthikeyan-home-lab.com'
+    - domain: 'music.karthikeyan-home-lab.com'
       policy: 'bypass'
       resources:
         - '^/rest/.*'
