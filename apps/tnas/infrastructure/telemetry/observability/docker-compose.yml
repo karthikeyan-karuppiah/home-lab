@@ -110,42 +110,82 @@ services:
       - proxy
 
     # ==========================================================================
-    # SSO PHASE 2 (APP-SIDE): PROXY HEADER AUTHENTICATION & JIT PROVISIONING
+    # SSO AUTHENTICATION (APP-SIDE): AUTHELIA OIDC + PKCE & JIT PROVISIONING
     # ==========================================================================
-    # How Phase 2 works after Traefik approves the request in Phase 1 below:
-    #   1. Grafana reads `Remote-User`, `Remote-Email`, `Remote-Name`, and
-    #      `Remote-Groups` injected by Traefik's `authelia-chain@file` middleware.
-    #   2. Because no host ports are exposed and Traefik strips any external
-    #      `Remote-*` headers before forwarding, Grafana can safely trust these
-    #      headers on the internal `proxy` Docker network.
-    #   3. On first login, Grafana automatically creates (JIT) a matching local
-    #      account and logs the user straight into the UI without a second prompt.
+    # How OIDC authentication works once Traefik forwards traffic to Grafana (:3000):
+    #   1. User clicks "Sign in with Authelia" and is redirected to Authelia's
+    #      authorization endpoint with a PKCE (S256) challenge.
+    #   2. After verifying the `authelia_session` cookie (1FA/2FA), Authelia
+    #      redirects back to `/login/generic_oauth` with a short-lived auth code.
+    #   3. Grafana exchanges the code + client secret + PKCE verifier server-to-server
+    #      against Authelia's `/api/oidc/token` and `/api/oidc/userinfo` endpoints.
+    #   4. On first login, Grafana automatically creates (JIT) a matching account
+    #      and maps Authelia groups (`admins`, `editors`) to Grafana roles.
+    #
+    # >>> Refer \home-lab\docs\OIDC-Grafana-Authelia-Traefik-Reference.md <<<
     # ==========================================================================
     environment:
       # Canonical external URL used by Grafana for redirects, alert links, and cookies
       # (Remove ':8443' once the port 443 cutover is completed)
       - GF_SERVER_ROOT_URL=https://grafana.karthikeyan-home-lab.com:8443
 
-      # Enable Proxy Header Authentication (trusts reverse-proxy identity headers)
-      - GF_AUTH_PROXY_ENABLED=true
-      # Primary HTTP header containing the unique login identifier from Authelia
-      - GF_AUTH_PROXY_HEADER_NAME=Remote-User
-      # Map the header value to Grafana's internal 'username' field
-      - GF_AUTH_PROXY_HEADER_PROPERTY=username
-      # Automatically create a Grafana user account on first successful Authelia login
-      - GF_AUTH_PROXY_AUTO_SIGN_UP=true
-      # Sync secondary user attributes (Email, Display Name, Groups) from Authelia headers
-      - GF_AUTH_PROXY_HEADERS=Email:Remote-Email Name:Remote-Name Groups:Remote-Groups
-      # Disable stateless proxy login tokens so Grafana manages its own session cookie after login
-      - GF_AUTH_PROXY_ENABLE_LOGIN_TOKEN=false
+      # --- Disable Legacy Proxy Header Auth ---
+      # Ensure reverse-proxy header authentication is disabled so OIDC handles logins exclusively
+      - GF_AUTH_PROXY_ENABLED=false
 
+      # --- OpenID Connect (OIDC) SSO via Authelia ---
+      # Enable Grafana's generic OAuth2/OIDC provider integration
+      - GF_AUTH_GENERIC_OAUTH_ENABLED=true
+      # Display name shown on the Grafana login button ("Sign in with Authelia")
+      - GF_AUTH_GENERIC_OAUTH_NAME=Authelia
+      # Icon rendered next to the login button on the sign-in page
+      - GF_AUTH_GENERIC_OAUTH_ICON=signin
+      # OIDC Client ID registered in Authelia's identity_providers.oidc.clients block
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_ID=grafana
+      # Plain-text client secret interpolated from secrets.enc.env (matches hashed secret in Authelia)
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=${GRAFANA_OIDC_CLIENT_SECRET}
+      # OIDC scopes requested from Authelia to retrieve identity, email, and group memberships
+      - GF_AUTH_GENERIC_OAUTH_SCOPES=openid profile email groups
+      # Explicitly send the configured scopes during authorization requests
+      - GF_AUTH_GENERIC_OAUTH_EMPTY_SCOPES=false
+      - GF_AUTH_GENERIC_OAUTH_CLIENT_ID=RyX7SPEFordCDD1CB624kLuj9pH09Xs8EGRxJOsSKGNBmV90yUY36D8jjDpV0PKw
+      # --- Public Authelia OIDC Endpoints ---
+      # Browser authorization endpoint where users are redirected to authenticate
+      # (Remove ':8443' once the port 443 cutover is completed)
+      - GF_AUTH_GENERIC_OAUTH_AUTH_URL=https://auht.karthikeyan-home-lab.com:8443/api/oidc/authorization
+      # Server-to-server token exchange endpoint called by Grafana to redeem the auth code
+      # (Remove ':8443' once the port 443 cutover is completed)
+      - GF_AUTH_GENERIC_OAUTH_TOKEN_URL=https://auht.karthikeyan-home-lab.com:8443/api/oidc/token
+      # Server-to-server userinfo endpoint queried by Grafana for user claims and groups
+      # (Remove ':8443' once the port 443 cutover is completed)
+      - GF_AUTH_GENERIC_OAUTH_API_URL=https://auht.karthikeyan-home-lab.com:8443/api/oidc/userinfo
+
+      # --- PKCE & Client Authentication ---
+      # Enforce Proof Key for Code Exchange (S256) to prevent authorization code interception
+      - GF_AUTH_GENERIC_OAUTH_USE_PKCE=true
+      # Send client credentials via HTTP Basic Auth header (matches Authelia 'client_secret_basic')
+      - GF_AUTH_GENERIC_OAUTH_AUTH_STYLE=InHeader
+
+      # --- User Attribute & Role Mapping (JMESPath) ---
+      # Map Authelia's 'preferred_username' claim to Grafana's internal login username
+      - GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH=preferred_username
+      # Map Authelia's 'name' claim to Grafana's user display name
+      - GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH=name
+      # Extract the 'groups' list from the OIDC userinfo/ID token claims
+      - GF_AUTH_GENERIC_OAUTH_GROUPS_ATTRIBUTE_PATH=groups
+      # Automatically create a Grafana user account on first successful Authelia OIDC login
+      - GF_AUTH_GENERIC_OAUTH_ALLOW_SIGN_UP=true
+      # Dynamically assign Grafana roles based on Authelia group membership (Admin > Editor > Viewer)
+      - GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH=contains(groups[*], 'admins') && 'Admin' || contains(groups[*], 'editors') && 'Editor' || 'Viewer'
+      # Allow login to succeed with the fallback role even if no JMESPath group rule matches
+      - GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT=false
+
+      # --- Default Organization & Fallback Role ---
       # Automatically assign newly provisioned SSO users to the default Grafana organization
       - GF_USERS_AUTO_ASSIGN_ORG=true
-      # Default role for new SSO users (least-privilege 'Viewer'; promote admins manually in UI)
+      # Default role for new SSO users if no group rule matches (least-privilege 'Viewer')
       - GF_USERS_AUTO_ASSIGN_ORG_ROLE=Viewer
 
-    # CL-0020: Mount decrypted SOPS secret file via Compose secrets instead of env_file
-    # so GF_SECURITY_ADMIN_PASSWORD is never exposed in `docker inspect` metadata.
     secrets:
       - grafana_admin_password
 
@@ -184,23 +224,23 @@ services:
       docs.port.3000: "Layer 7 (HTTP) | Unified Dashboards, Alerts & Log Explorer"
 
       # ========================================================================
-      # SSO PHASE 1 (PROXY-SIDE): TRAEFIK FORWARDAUTH GATE & HEADER INJECTION
+      # INGRESS & SECURITY HEADERS (PROXY-SIDE): TRAEFIK -> GRAFANA (:3000)
       # ========================================================================
-      # How Phase 1 works before traffic ever reaches Grafana (:3000):
-      #   1. `authelia-chain@file` applies `secure-headers` (SAMEORIGIN framing so
-      #      Grafana's own internal panels can embed cleanly) and pauses the request
-      #      to query `http://authelia:9091/api/authz/forward-auth`.
-      #   2. Unauthenticated users receive HTTP 302 -> `https://karthikeyan-home-lab.com`.
-      #   3. Authenticated users (`authelia_session` cookie) receive HTTP 200 OK;
-      #      Traefik strips any client-spoofed `Remote-*` headers, injects Authelia's
-      #      verified `Remote-User` / `Remote-Email` / `Remote-Name` / `Remote-Groups`
-      #      headers, and forwards traffic over `proxy` to Phase 2 above.
+      # How ingress works with OpenID Connect (OIDC) enabled in Grafana:
+      #   1. Traefik does NOT apply `authelia-chain@file` (ForwardAuth) here so
+      #      Grafana's login page and `/login/generic_oauth` callback remain
+      #      directly reachable for the OAuth2/OIDC code exchange.
+      #   2. `secure-headers@file` applies hardened HTTP security headers
+      #      (including SAMEORIGIN framing so Grafana's panels embed cleanly).
+      #   3. Authentication is handled end-to-end by Grafana via OIDC against
+      #      Authelia (`https://karthikeyan-home-lab.com*`).
       # ========================================================================
       traefik.enable: "true"
       traefik.docker.network: "proxy"
       traefik.http.routers.grafana.rule: "Host(`grafana.karthikeyan-home-lab.com`)"
       traefik.http.routers.grafana.entrypoints: "websecure"
-      traefik.http.routers.grafana.middlewares: "authelia-chain@file"  # [SEC-HARDENING: C6] Standard ForwardAuth + SAMEORIGIN headers
+      traefik.http.routers.grafana.tls: "true"
+      traefik.http.routers.grafana.middlewares: "secure-headers@file"  # [SEC-HARDENING: C6] Standard ForwardAuth + SAMEORIGIN headers
       traefik.http.services.grafana.loadbalancer.server.port: "3000"
 
     # Read-only declarative provisioning files (dashboards, datasources, alerting rules)

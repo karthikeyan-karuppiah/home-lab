@@ -151,3 +151,125 @@ identity_validation:
     # JWT secret is loaded from the environment variable:
     # AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET  (from secrets.enc.env)
     jwt_secret: '{{ env "AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET" }}'
+
+# --------------------------------------------------------------------------
+# OpenID Connect 1.0 (OIDC) Identity Provider
+# --------------------------------------------------------------------------
+# Enables Authelia to act as a central OAuth2 / OIDC Identity Provider (IdP)
+# for modern applications (Grafana, wg-easy) that handle their own login
+# handshakes directly instead of relying on Traefik ForwardAuth headers.
+#
+# Official Docs: https://authelia.com
+# --------------------------------------------------------------------------
+identity_providers:
+  oidc:
+    # Tamper-proof signing key for short-lived OAuth2 authorization codes and
+    # refresh tokens (loaded from secrets.enc.env via Go template syntax).
+    # Generate with: docker exec authelia authelia crypto rand --length 64 --charset alphanumeric
+    hmac_secret: '{{ env "AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET" }}'
+
+    # JSON Web Key Set (JWKS): Cryptographic signing keys exposed publicly at
+    # /jwks.json so client apps (Grafana / wg-easy) can verify that ID Token
+    # "passports" were genuinely issued and signed by Authelia.
+    jwks:
+      - key_id: 'main-rsa-2027'          # Unique identifier for key rotation tracking
+        algorithm: 'RS256'               # Asymmetric RSA-SHA256 signature algorithm
+        use: 'sig'                       # Restricts this key strictly to digital signatures
+        # RSA 2048/4096 PEM private key injected from SOPS secrets at startup
+        key: '{{ env "AUTHELIA_IDENTITY_PROVIDERS_OIDC_JWKS_KEY_1" }}'
+
+    # Optional but strongly recommended for Grafana
+    # (forces groups / email / name into the ID Token)
+    claims_policies:
+      grafana:
+        id_token:
+          - 'email'
+          - 'name'
+          - 'groups'
+          - 'preferred_username'
+    # ========================================================================
+    # REGISTERED OIDC CLIENT APPLICATIONS
+    # ========================================================================
+    clients:
+      # ----------------------------------------------------------------------
+      # 1. Grafana (Observability & Telemetry UI)
+      # ----------------------------------------------------------------------
+      - client_id: 'RyX7SPEFordCDD1CB624kLuj9pH09Xs8EGRxJOsSKGNBmV90yUY36D8jjDpV0PKw' # Public app identifier matching GF_AUTH_GENERIC_OAUTH_CLIENT_ID
+        client_name: 'Grafana'           # Friendly display name shown on Authelia's consent screen
+        # PBKDF2-SHA512 hash of the plain-text secret stored in Grafana's SOPS file
+        client_secret: '{{ env "GRAFANA_OIDC_CLIENT_SECRET_HASH" }}'
+        public: false                    # Confidential client (must authenticate with client_secret)
+        authorization_policy: 'two_factor' # Enforce password + 2FA (TOTP/Passkey) before issuing tokens
+
+        # PKCE (Proof Key for Code Exchange): Prevents authorization code interception
+        # attacks during browser redirects by binding the login to a SHA-256 verifier.
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+
+        # Strict whitelist of exact return addresses where Authelia sends your browser
+        # AFTER you finish logging in. Must point to the target application's own callback
+        # URL (`grafana.`), NEVER `auth.` (which is the Authelia login portal starting point).
+        # (Remove ':8443' once the port 443 cutover is completed)
+        redirect_uris:
+          - 'https://grafana.karthikeyan-home-lab.com:8443/login/generic_oauth'
+
+        # Identity claims Grafana is permitted to request from Authelia:
+        # - openid: Required base scope for OIDC ID Token issuance
+        # - profile: User's display name and preferred_username
+        # - email: User's email address
+        # - groups: Group memberships used by Grafana's JMESPath rule to assign Admin/Editor/Viewer
+        scopes:
+          - 'openid'
+          - 'profile'
+          - 'email'
+          - 'groups'
+
+        response_types:
+          - 'code'
+        grant_types:
+          - 'authorization_code'
+
+        access_token_signed_response_alg: 'none'
+        claims_policy: 'grafana'                           # uses the policy defined above
+        userinfo_signed_response_alg: 'none'          # Return UserInfo as standard JSON over TLS
+        token_endpoint_auth_method: 'client_secret_basic' # Grafana sends credentials via HTTP Basic Auth header
+
+      # ----------------------------------------------------------------------
+      # 2. wg-easy v15 (WireGuard VPN Management Portal)
+      # ----------------------------------------------------------------------
+      - client_id: '<wgeasy_client_id>'  # Public app identifier matching OAUTH_OIDC_CLIENT_ID
+        client_name: 'WireGuard VPN'     # Friendly display name shown on Authelia's consent screen
+        # PBKDF2-SHA512 hash of the plain-text secret stored in wg-easy's SOPS file
+        client_secret: '{{ env "WGEASY_OIDC_CLIENT_SECRET_HASH" }}'
+        public: false                    # Confidential client (must authenticate with client_secret)
+        authorization_policy: 'two_factor' # Enforce password + 2FA before granting VPN admin portal access
+
+        # Enforce PKCE with S256 challenge for browser redirect security
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+
+        # Strict whitelist of return addresses where Authelia sends your browser AFTER login.
+        # Must point to `wg.` (the application), NEVER `auth.` (Authelia).
+        # wg-easy requires two separate callback endpoints:
+        #   - `/callback`: Standard login button & auto-registration (`OAUTH_AUTO_REGISTER=true`)
+        #   - `/link`: Attaching OIDC to an existing local admin account under Account Settings
+        # (Remove ':8443' once the port 443 cutover is completed)
+        # Official wg-easy redirect URIs (provider = oidc)
+        redirect_uris:
+          - 'https://wg.karthikeyan-home-lab.com:8443/api/auth/oidc/callback'   # normal login
+          - 'https://wg.karthikeyan-home-lab.com:8443/api/auth/oidc/link'       # link existing account
+
+        # Identity claims wg-easy uses to provision and match local user accounts
+        scopes:
+          - 'openid'
+          - 'profile'
+          - 'email'
+
+        response_types:
+          - 'code'
+        grant_types:
+          - 'authorization_code'
+
+        access_token_signed_response_alg: 'none'
+        userinfo_signed_response_alg: 'none'          # Return UserInfo as standard JSON over TLS
+        token_endpoint_auth_method: 'client_secret_post'  # wg-easy sends credentials in POST body parameters
