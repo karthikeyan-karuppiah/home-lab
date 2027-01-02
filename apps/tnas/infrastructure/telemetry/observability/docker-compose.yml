@@ -13,7 +13,7 @@ services:
   # Prometheus - Time-Series Metrics Engine
   # --------------------------------------------------------------------------
   prometheus:
-    image: prom/prometheus@sha256:6927e0919a144aa7616fd0137d4816816d42f6b816de3af269ab065250859a62
+    image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     restart: unless-stopped
 
