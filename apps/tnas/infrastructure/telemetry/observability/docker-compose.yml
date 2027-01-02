@@ -150,6 +150,9 @@ services:
       - GF_AUTH_GENERIC_OAUTH_EMPTY_SCOPES=false
       - GF_AUTH_GENERIC_OAUTH_CLIENT_ID=RyX7SPEFordCDD1CB624kLuj9pH09Xs8EGRxJOsSKGNBmV90yUY36D8jjDpV0PKw
       # --- Public Authelia OIDC Endpoints ---
+      # --- Generic OAuth2 / OpenID Connect (Explicit Endpoints) ---
+      # Unlike wg-easy (which auto-discovers via `.well-known/openid-configuration`),
+      # Grafana's generic OAuth2 module requires all three `/api/oidc/*` URLs explicitly.
       # Browser authorization endpoint where users are redirected to authenticate
       # (Remove ':8443' once the port 443 cutover is completed)
       - GF_AUTH_GENERIC_OAUTH_AUTH_URL=https://auht.karthikeyan-home-lab.com:8443/api/oidc/authorization
@@ -191,14 +194,16 @@ services:
 
     # Custom startup wrapper bridging Docker Secrets to Grafana's environment-based initialization:
     #   1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
-    #   2. `export GF_SECURITY_ADMIN_PASSWORD=$$(grep ... | cut ...)` extracts only the break-glass
-    #      local admin password from the RAM-mounted secret file into process memory;
-    #      `$$` escapes Compose host-side variable interpolation.
-    #   3. `exec /run.sh` replaces the wrapper shell with Grafana's native entrypoint script so
-    #      the Go server binary retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
+    #   2. `set -a` marks all subsequent sourced variables for automatic export to child processes.
+    #   3. `. /run/secrets/grafana_admin_password` loads all key=value pairs (GF_SECURITY_ADMIN_PASSWORD,
+    #      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET) from the RAM-mounted SOPS file into process memory.
+    #   4. `set +a` turns off automatic export, and `exec /run.sh` replaces the wrapper shell with
+    #      Grafana's native entrypoint script so the Go server binary retains PID 1 and handles SIGTERM.
     entrypoint: >
       /bin/sh -c '
-      export GF_SECURITY_ADMIN_PASSWORD=$$(grep "^GF_SECURITY_ADMIN_PASSWORD=" /run/secrets/grafana_admin_password | cut -d"=" -f2-) &&
+      set -a &&
+      . /run/secrets/grafana_admin_password &&
+      set +a &&
       exec /run.sh
       '
 

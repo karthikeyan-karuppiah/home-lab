@@ -237,7 +237,7 @@ identity_providers:
       # ----------------------------------------------------------------------
       # 2. wg-easy v15 (WireGuard VPN Management Portal)
       # ----------------------------------------------------------------------
-      - client_id: '<wgeasy_client_id>'  # Public app identifier matching OAUTH_OIDC_CLIENT_ID
+      - client_id: '6g9uvZeGLSIEHlMyV7ZsHpDCdiFmfFZZFsaeoH1ihjcu2YfV4gQxKJiMZ1qoWeUn'  # Public app identifier matching OAUTH_OIDC_CLIENT_ID
         client_name: 'WireGuard VPN'     # Friendly display name shown on Authelia's consent screen
         # PBKDF2-SHA512 hash of the plain-text secret stored in wg-easy's SOPS file
         client_secret: '{{ env "WGEASY_OIDC_CLIENT_SECRET_HASH" }}'

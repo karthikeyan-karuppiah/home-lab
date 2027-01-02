@@ -2,35 +2,63 @@ services:
     wg-easy:
         container_name: wg-easy
         image: ghcr.io/wg-easy/wg-easy:15@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8
+
+        # ======================================================================
+        # SSO PHASE 2 (APP-SIDE): OPENID CONNECT (OIDC) CONFIGURATION
+        # ======================================================================
+        # How OIDC works with Traefik acting as a transparent TLS router:
+        #   1. On boot, wg-easy fetches `/.well-known/openid-configuration` from
+        #      `OAUTH_OIDC_SERVER` to discover Authelia's auth/token endpoints.
+        #   2. Users click "Login with OIDC", authenticate with 2FA at Authelia,
+        #      and return to `/api/auth/oidc/callback` (or `/api/auth/oidc/link`
+        #      when linking an existing local admin account in Account Settings).
+        #   3. `OAUTH_OIDC_CLIENT_ID` is a public identifier (stored openly here);
+        #      `OAUTH_OIDC_CLIENT_SECRET` is injected from SOPS via `entrypoint`.
+        # ======================================================================
         environment:
             - TZ=Europe/Stockholm # Sets container timezone
             - LANG=en # Sets UI locale
-            - INSECURE=true # Allows cookies over HTTP via upstream proxy
             - INIT_ENABLED=true # Enables unattended declarative bootstrap
-            - INIT_USERNAME=admin # Initial admin login username
+            - INIT_USERNAME=admin # Break-glass local admin username
             - INIT_HOST=${INIT_HOST} # DuckDNS hostname injected from SOPS
             - INIT_PORT=51820 # Standard IANA UDP port for WireGuard
             # Private RFC 1918 tunnel DNS IP (routes queries to Blocky DNS)
             - INIT_DNS=192.168.1.110
             # Private RFC 1918 CIDRs for split-tunnel LAN and VPN routing
             - INIT_ALLOWED_IPS=192.168.1.0/24, 10.8.0.0/24
+
+            # --- Authelia OpenID Connect (OIDC) Settings ---
+            # --- Authelia OpenID Connect (OIDC Auto-Discovery) ---
+            # Unlike Grafana (which requires separate AUTH/TOKEN/API endpoint URLs),
+            # wg-easy fetches `<OAUTH_OIDC_SERVER>/.well-known/openid-configuration`
+            # automatically at boot to discover all three Authelia OIDC endpoints.
+            - OAUTH_PROVIDERS=oidc
+            # Root URL of Authelia IdP (remove ':8443' once the port 443 cutover is completed)
+            - OAUTH_OIDC_SERVER=https://auth.karthikeyan-home-lab.com:8443
+            # Public OIDC Client ID matching Authelia's `configuration.yml`
+            - OAUTH_OIDC_CLIENT_ID=6g9uvZeGLSIEHlMyV7ZsHpDCdiFmfFZZFsaeoH1ihjcu2YfV4gQxKJiMZ1qoWeUn
+            # Optional: Set to 'true' to auto-create admin accounts on first OIDC login
+            # (Leave commented if linking your existing local 'admin' account via /api/auth/oidc/link)
+            # - OAUTH_AUTO_REGISTER=true
+
         # Mounts the SOPS-decrypted .env file into a read-only RAM file (/run/secrets/wg_env)
         # instead of container env metadata, preventing plain-text exposure in `docker inspect` (OWASP Rule #12).
         secrets:
             - wg_env
+
         # Custom startup wrapper bridging Docker Secrets to wg-easy's environment-based initialization:
-        # 1. `/bin/sh -c` executes a lightweight POSIX shell at container boot.
-        # 2. `export INIT_PASSWORD=$$(grep ... | cut ...)` extracts only the INIT_PASSWORD value from the
-        #    RAM-mounted secret file into process memory; `$$` escapes Compose host-side interpolation.
+        # 1. `set -a` marks all variables sourced from the RAM-mounted secret file for automatic export.
+        # 2. `. /run/secrets/wg_env` loads INIT_PASSWORD and OAUTH_OIDC_CLIENT_SECRET into process memory.
         # 3. `exec` replaces the wrapper shell with wg-easy's native init chain (`dumb-init` -> Node.js)
         #    so the main application retains PID 1 and receives OS termination signals (SIGTERM) cleanly.
-        #
-        # wg-easy (Node.js). Uses dumb-init as an init wrapper to launch node server/index.mjs and forward OS signals (SIGTERM) cleanly.
         entrypoint: >
             /bin/sh -c '
-            export INIT_PASSWORD=$$(grep "^INIT_PASSWORD=" /run/secrets/wg_env | cut -d"=" -f2-) &&
+            set -a &&
+            . /run/secrets/wg_env &&
+            set +a &&
             exec /usr/bin/dumb-init node server/index.mjs
             '
+
         volumes:
             - /Volume1/DockerAppsData/Wireguard:/etc/wireguard # Persistent configs and DB
             - /lib/modules:/lib/modules:ro # Host kernel modules
@@ -73,14 +101,18 @@ services:
             docs.port.51820: "Layer 4 (UDP) | Mapped Gateway Cryptographic Entry"
             docs.port.51821: "Layer 7 (HTTP) | Internal Peer Management Portal"
 
-            # --- Traefik v3 Routing Rules ---
-            # Protects the WireGuard peer management UI behind Authelia 2FA SSO and
-            # strict DENY clickjacking headers while keeping UDP 51820 on the host.
+            # ==================================================================
+            # SSO PHASE 1 (PROXY-SIDE): TRANSPARENT TLS ROUTING + STRICT HEADERS
+            # ==================================================================
+            # Uses `secure-headers-strict@file` (HSTS + X-Frame-Options: DENY)
+            # WITHOUT `authelia@file` ForwardAuth so Authelia's OIDC callback
+            # (`/api/auth/oidc/callback` & `/link`) reaches wg-easy unblocked.
+            # ==================================================================
             traefik.enable: "true"
             traefik.docker.network: "proxy"
             traefik.http.routers.wg-easy.rule: "Host(`wg.karthikeyan-home-lab.com`)"
             traefik.http.routers.wg-easy.entrypoints: "websecure"
-            traefik.http.routers.wg-easy.middlewares: "authelia-strict-chain@file"  # [SEC-HARDENING] Strict ForwardAuth + DENY headers for VPN admin
+            traefik.http.routers.wg-easy.middlewares: "secure-headers-strict@file"  # [SEC-HARDENING] DENY framing + HSTS without ForwardAuth interception
             traefik.http.services.wg-easy.loadbalancer.server.port: "51821"
 
 secrets:

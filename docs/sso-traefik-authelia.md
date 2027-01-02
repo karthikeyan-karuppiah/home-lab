@@ -199,6 +199,66 @@ Every Traefik router must use **either** a ForwardAuth chain **or** a standalone
 ## 9. OIDC Integration Templates & Troubleshooting
 
 ### A. `wg-easy` v15 (SOPS Secret Injection + Traefik Labels)
+Because `wg-easy` reads OIDC settings from environment variables at boot, inject `OAUTH_OIDC_CLIENT_SECRET` from `/run/secrets/wg_env` inside the container's `entrypoint` wrapper while keeping the public `OAUTH_OIDC_CLIENT_ID` openly in `environment:`:
+
+```yaml
+# docker-compose.enc.env (SOPS-encrypted)
+INIT_PASSWORD=<local_breakglass_admin_password>
+OAUTH_OIDC_CLIENT_SECRET=<plain_text_client_secret>
+```
+
+```yaml
+# docker-compose.yml (wg-easy excerpt)
+environment:
+  - OAUTH_PROVIDERS=oidc
+  - OAUTH_OIDC_SERVER=https://karthikeyan-home-lab.com
+  - OAUTH_OIDC_CLIENT_ID=<wgeasy_client_id>
+entrypoint: >
+  /bin/sh -c '
+  set -a &&
+  . /run/secrets/wg_env &&
+  set +a &&
+  exec /usr/bin/dumb-init node server/index.mjs
+  '
+labels:
+  traefik.enable: "true"
+  traefik.docker.network: "proxy"
+  traefik.http.routers.wg-easy.rule: "Host(`https://karthikeyan-home-lab.com`)"
+  traefik.http.routers.wg-easy.entrypoints: "websecure"
+  # Use headers-only middleware so OIDC callbacks (/api/auth/oidc/callback) reach wg-easy unblocked
+  traefik.http.routers.wg-easy.middlewares: "secure-headers-strict@file"
+  traefik.http.services.wg-easy.loadbalancer.server.port: "51821"
+```
+
+### B. OIDC Diagnostic Checklist
+If the OIDC login button does not appear in an application or fails during redirect:
+
+1. **Verify Container Discovery Reachability (Hairpin NAT / Internal DNS):**
+   Backend containers must reach Authelia's external HTTPS URL (`/.well-known/openid-configuration`) during startup. Test from inside the app container:
+   ```bash
+   docker exec wg-easy wget -qO- https://karthikeyan-home-lab.com | head -c 200
+   ```
+   * *Fix if unreachable:* Add `auth.karthikeyan-home-lab.com` as a Docker network alias on the **Traefik** container under the `proxy` network so internal container DNS resolves directly to Traefik.
+2. **Verify Port Alignment in Callback URIs:**
+   The `redirect_uris` registered in Authelia's `configuration.yml` must match the exact scheme, hostname, and port seen by the browser (e.g., include `:8443` prior to port-443 cutover, and update to standard `:443` without port suffix after cutover).
+3. **Verify Secret Hashes vs. Plain-Text Values:**
+   Authelia's `client_secret` stores the `$pbkdf2-sha512$...` hash generated via `authelia crypto hash generate pbkdf2 --variant sha512 --random`, whereas the client application (`wg-easy` / `grafana`) must receive the **unhashed plain-text** secret.
+
+### C. OIDC Client Configuration Styles: Auto-Discovery vs. Explicit Endpoints
+Not every OIDC-capable application configures its Identity Provider URLs the same way. Depending on whether the client implements **OIDC Discovery** (`/.well-known/openid-configuration`), your `docker-compose.yml` requires either a single root URL or three explicit endpoint URLs:
+
+| Application | Configuration Style | Required URL Variables | How It Finds Authelia's Endpoints |
+| :--- | :--- | :--- | :--- |
+| **`wg-easy` (v15)** | **OIDC Auto-Discovery** | `OAUTH_OIDC_SERVER` *(1 root URL only)* | On startup, `wg-easy` automatically fetches `<OAUTH_OIDC_SERVER>/.well-known/openid-configuration` and reads the authorization, token, and userinfo URLs from that JSON manifest. |
+| **`grafana`** | **Explicit OAuth2 Endpoints** | `GF_AUTH_GENERIC_OAUTH_AUTH_URL`<br>`GF_AUTH_GENERIC_OAUTH_TOKEN_URL`<br>`GF_AUTH_GENERIC_OAUTH_API_URL` | Grafana's generic OAuth2 module supports non-OIDC providers, so it does not query `.well-known/openid-configuration` automatically—all three `/api/oidc/*` paths must be declared explicitly. |
+
+> **Cutover Tip:** When migrating from `:8443` to `:443`, `wg-easy` only requires updating **one** URL (`OAUTH_OIDC_SERVER`), whereas Grafana requires updating **four** URLs (`GF_SERVER_ROOT_URL` plus the three `GF_AUTH_GENERIC_OAUTH_*_URL` variables).
+
+---
+
+## 9. OIDC Integration Templates & Troubleshooting
+
+### A. `wg-easy` v15 (SOPS Secret Injection + Traefik Labels)
 Because `wg-easy` reads OIDC settings from environment variables at boot, inject them from `/run/secrets/wg_env` inside the container's `entrypoint` wrapper so plain-text secrets never appear in `docker inspect`:
 
 ```yaml
